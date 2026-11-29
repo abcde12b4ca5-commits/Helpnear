@@ -1,6 +1,6 @@
 import { upgradeWorkerCategories } from './categoryAliases'
 import { friendlyError } from './errors'
-import { saveError, saveIntent, takeIntent, shouldRedirectForGoogle } from './googleFlow'
+import { GOOGLE_IN_APP_MESSAGE, googleBlockedInApp, saveError, saveIntent, takeIntent, shouldRedirectForGoogle } from './googleFlow'
 import { useNavigate } from 'react-router-dom'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -198,6 +198,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async signIn(email, password) { ensureAppCheck(); await signInWithEmailAndPassword(auth, email, password) },
     async signUpWithGoogle({ role, displayName }) {
+      if (googleBlockedInApp()) throw new Error(GOOGLE_IN_APP_MESSAGE)
       const config = await getAppConfig()
       if (!config.signupOpen) throw new Error('Sign-ups are currently closed.')
       const terms = await getLegal('terms')
@@ -212,6 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return completeGoogleSignUp(cred, role, displayName)
     },
     async signInWithGoogle() {
+      if (googleBlockedInApp()) throw new Error(GOOGLE_IN_APP_MESSAGE)
       ensureAppCheck()
       if (shouldRedirectForGoogle()) {
         saveIntent({ mode: 'signin' })

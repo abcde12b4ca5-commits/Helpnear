@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { authDomainIsThisSite, looksLikePhone, sameSiteHandlerWanted, saveError, saveIntent, takeError, takeIntent } from '../../src/lib/googleFlow'
+import { authDomainIsThisSite, googleBlockedInApp, looksLikePhone, sameSiteHandlerWanted, saveError, saveIntent, takeError, takeIntent } from '../../src/lib/googleFlow'
 
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
@@ -26,6 +26,15 @@ describe('when the redirect flow is used for Google sign-in', () => {
     expect(looksLikePhone(WINDOWS, 10, 'Win32')).toBe(false) // a touch laptop is still a computer
     expect(looksLikePhone('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', 5, 'MacIntel')).toBe(true) // iPad asking for the desktop site
     expect(looksLikePhone('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', 0, 'MacIntel')).toBe(false)
+  })
+})
+
+describe('inside the installed app on a phone', () => {
+  it('Google sign-in is not started (Android would lose its state); everywhere else it is', () => {
+    expect(googleBlockedInApp(true, true)).toBe(true)
+    expect(googleBlockedInApp(true, false)).toBe(false) // a phone browser tab
+    expect(googleBlockedInApp(false, true)).toBe(false) // an installed app on a computer
+    expect(googleBlockedInApp(false, false)).toBe(false)
   })
 })
 

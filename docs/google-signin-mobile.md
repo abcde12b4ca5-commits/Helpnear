@@ -13,6 +13,9 @@
 
 The page `/auth-check` shows these two exact values for your address (with copy buttons) and tells you, on the phone itself, how sign-in will behave and whether the helper address answers.
 
+## The installed app on a phone
+Inside the installed app on a phone, Android opens Google's page in a separate tab, so the state Firebase saved before leaving is gone when the person returns (the page says it cannot process the request because the initial state is missing). Neither the popup nor the redirect can work there, so Google sign-in is **not started** in that case: the person gets a message to open Helpnear in the phone's browser, sign in with Google there, and open the app again (the browser and the installed app usually share the sign-in), or to use email and password. Phone browser tabs and computers are not affected.
+
 ## Check it
 On a phone: open the site in the browser and in the installed app, *Sign in* > *Sign in with Google* > choose the account. The page should go to Google and come back signed in.
 

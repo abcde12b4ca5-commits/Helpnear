@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { app } from '../lib/firebase'
-import { isInstalledApp, looksLikePhone, shouldRedirectForGoogle } from '../lib/googleFlow'
+import { googleBlockedInApp, isInstalledApp, looksLikePhone, shouldRedirectForGoogle } from '../lib/googleFlow'
 import { btn, btnGhost, card } from '../components/ui'
 
 type Probe = { ok: boolean; text: string } | null
@@ -13,7 +13,7 @@ export default function AuthCheck() {
   const [copied, setCopied] = useState<string | null>(null)
   const origin = location.origin
   const redirectUri = `${origin}/__/auth/handler`
-  const mode = shouldRedirectForGoogle() ? 'إعادة توجيه (نفس النافذة) مع صفحة مساعدة على عنوان الموقع' : 'نافذة منبثقة (popup)'
+  const mode = googleBlockedInApp() ? 'غير متاح داخل التطبيق المثبّت على الهاتف: يُطلب من المستخدم فتح المتصفح أو استخدام الإيميل' : shouldRedirectForGoogle() ? 'إعادة توجيه (نفس النافذة) مع صفحة مساعدة على عنوان الموقع' : 'نافذة منبثقة (popup)'
 
   useEffect(() => {
     const probe = async (path: string, set: (p: Probe) => void) => {

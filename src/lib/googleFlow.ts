@@ -23,6 +23,11 @@ export function sameSiteHandlerWanted(phone: boolean = looksLikePhone(), install
   if (hostname === 'localhost' || hostname === '127.0.0.1') return false
   return phone || installed
 }
+/** Inside the installed app on a phone Android opens Google's page in a separate tab, so the sign-in state saved before leaving is gone when the
+ *  person comes back ("missing initial state"). Neither the popup nor the redirect can work there, so Google sign-in is not started and the person is told what to do. */
+export const googleBlockedInApp = (phone: boolean = looksLikePhone(), installed: boolean = isInstalledApp()) => phone && installed
+export const GOOGLE_IN_APP_MESSAGE = 'Google sign-in cannot finish inside the installed app on a phone. Open Helpnear in your phone\'s browser and sign in with Google there, then open the app again (you will usually be signed in already). Or sign in here with your email and password.'
+
 /** Redirect flow exactly where the popup does not work. */
 export const shouldRedirectForGoogle = () => sameSiteHandlerWanted()
 
