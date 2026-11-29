@@ -82,8 +82,17 @@ describe('private pages stay out of search results', () => {
 })
 
 describe('_redirects', () => {
-  it('serves the app for unknown paths (single-page app) without redirecting', () => {
-    expect(readFileSync('public/_redirects', 'utf8').trim()).toBe('/* /index.html 200')
+  it('only redirects the old addresses of merged services (301, to a service page that exists) and serves the app for every other path', async () => {
+    const { categories } = await import('../../firebase/seed/data.mjs')
+    const live = new Set((categories as { id: string; enabled: boolean }[]).filter((c) => c.enabled).map((c) => c.id))
+    const lines = readFileSync('public/_redirects', 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+    expect(lines.at(-1)).toBe('/* /index.html 200')
+    for (const l of lines.slice(0, -1)) {
+      const m = /^\/services\/([a-z-]+)\/? \/services\/([a-z-]+)\/ 301$/.exec(l)
+      expect(m, l).not.toBeNull()
+      expect(live.has(m![2]), `${l} must point to an open service`).toBe(true)
+      expect(live.has(m![1]), `${l}: the old address must not be an open service any more`).toBe(false)
+    }
   })
 })
 
@@ -159,10 +168,10 @@ describe('Content-Security-Policy builder (scripts/csp.mjs)', () => {
 })
 
 describe('public service pages have their own guidance (thin, copy-pasted pages do not rank)', () => {
-  it('every enabled low-risk service has three distinct sections of at least two points each', async () => {
+  it('every enabled service has three distinct sections of at least two points each', async () => {
     const { categories } = await import('../../firebase/seed/data.mjs')
     const { DETAIL } = await import('../../scripts/service-guides.mjs')
-    const enabled = (categories as { id: string; enabled: boolean; riskLevel: string }[]).filter((c) => c.enabled && c.riskLevel === 'low')
+    const enabled = (categories as { id: string; enabled: boolean }[]).filter((c) => c.enabled)
     for (const c of enabled) {
       const d = (DETAIL as Record<string, string[][]>)[c.id]
       expect(d, `add guidance for ${c.id} in scripts/service-guides.mjs`).toBeDefined()
@@ -238,9 +247,9 @@ describe('blog', () => {
 })
 
 describe('starter services list used by the Admin button', () => {
-  it('is a copy of the enabled services in the seed, so the button adds exactly what the site shows', async () => {
+  it('is a copy of every service in the seed (open ones and the ones still closed), so the button adds exactly what the seed defines', async () => {
     const { categories } = await import('../../firebase/seed/data.mjs')
     const copy = JSON.parse(readFileSync('src/config/starter-categories.json', 'utf8')) as { id: string }[]
-    expect(copy).toEqual(JSON.parse(JSON.stringify(categories.filter((c) => c.enabled))))
+    expect(copy).toEqual(JSON.parse(JSON.stringify(categories)))
   })
 })

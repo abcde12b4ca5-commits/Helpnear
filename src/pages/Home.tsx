@@ -151,7 +151,7 @@ export default function Home() {
               <li key={id}><a href={`/services/${id}/`}><span>{String(i + 1).padStart(2, '0')}</span>{name}</a></li>
             ))}
           </ul>
-          <p className="hn-rv hn-fine">More trades open over time. Trades that need a license, like electrical, plumbing and HVAC, open once we can verify licenses. <a className="hn-bt" href="/services/">See every service →</a></p>
+          <p className="hn-rv hn-fine">More trades open over time. Some trades, like electrical, plumbing and HVAC, may need a license in your state, so always check it yourself before you hire. <a className="hn-bt" href="/services/">See every service →</a></p>
         </div>
       </section>
 

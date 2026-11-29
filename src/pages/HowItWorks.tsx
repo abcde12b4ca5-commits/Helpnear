@@ -40,7 +40,7 @@ export default function HowItWorks() {
       <p className="rounded-xl bg-warn-bg p-3 text-sm text-warn-tx">
         {brand.disclaimer} Licenses and insurance on worker profiles are self-reported and not verified by {brand.name}. Always confirm required licenses and permits yourself.
       </p>
-      <p className="text-sm text-mu">Some services (for example electrical, plumbing and HVAC) are not available on {brand.name} because they require a license.</p>
+      <p className="text-sm text-mu">Some services (for example electrical, plumbing and HVAC) may require a license in your state. Always check it before you hire.</p>
     </article>
   )
 }

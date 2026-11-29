@@ -1,4 +1,5 @@
 import { btnGhost } from './ui'
+import { googleMayFailHere } from '../lib/googleFlow'
 
 function GoogleLogo() {
   return (
@@ -26,4 +27,10 @@ export function OrDivider() {
       <span className="h-px flex-1 bg-ln" /> or <span className="h-px flex-1 bg-ln" />
     </div>
   )
+}
+
+/** Shown only inside the installed app on a phone, where Google sign-in can fail until the site's sign-in address is set up. */
+export function GoogleHint() {
+  if (!googleMayFailHere()) return null
+  return <p className="text-xs text-mu" role="note">If Google sign-in does nothing in this app, open Helpnear in your phone's browser, or sign in with your email and password.</p>
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import PageHeader from '../components/PageHeader'
+import InviteCard from '../components/InviteCard'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getAppConfig } from '../lib/catalog'
@@ -107,6 +108,7 @@ export default function MyRequests() {
       <PageHeader title="My requests" sub="Compare offers from workers, agree on the price and confirm finished work.">
         <button className={btnGhost} onClick={() => { void load(null, true); reloadStats() }}>Refresh</button><Link to="/post" className={btn}>New request</Link>
       </PageHeader>
+      <InviteCard />
       <StatsGrid items={[
         ['Requests posted', stats?.requests ?? dots], ['Work in progress', stats ? stats.active + stats.waitingConfirmation : dots],
         ['Services completed', stats?.completed ?? dots], ['Total confirmed', stats ? formatCents(stats.totalCents) : dots],

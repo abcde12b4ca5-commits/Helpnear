@@ -48,6 +48,9 @@
 /my-requests
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/invite
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store
 /profile
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store

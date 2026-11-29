@@ -12,6 +12,7 @@ import Coverage from './admin/Coverage'
 import Moderation from './admin/Moderation'
 import Disputes from './admin/Disputes'
 import Users from './admin/Users'
+import Referrals from './admin/Referrals'
 import LegalEditor from './admin/LegalEditor'
 import AuditLog from './admin/AuditLog'
 import Articles from './admin/Articles'
@@ -19,7 +20,7 @@ import Articles from './admin/Articles'
 // [id (kept in English, used by the Dashboard shortcuts), Arabic label, icon, component]
 const GROUPS: { title: string; tabs: [string, string, string, unknown][] }[] = [
   { title: 'نظرة عامة', tabs: [['Dashboard', 'لوحة المعلومات', 'grid', Dashboard]] },
-  { title: 'العمليات', tabs: [['Moderation', 'المراجعة', 'shield', Moderation], ['Disputes', 'النزاعات', 'clock', Disputes], ['Users', 'المستخدمون', 'users', Users]] },
+  { title: 'العمليات', tabs: [['Moderation', 'المراجعة', 'shield', Moderation], ['Disputes', 'النزاعات', 'clock', Disputes], ['Users', 'المستخدمون', 'users', Users], ['Referrals', 'الدعوات', 'users', Referrals]] },
   { title: 'المحتوى', tabs: [['Categories', 'الخدمات', 'doc', Categories], ['Articles', 'المقالات', 'doc', Articles], ['Legal', 'الصفحات القانونية', 'doc', LegalEditor]] },
   { title: 'المنصة', tabs: [['Settings', 'الإعدادات', 'gear', Settings], ['Coverage', 'التغطية', 'grid', Coverage], ['Audit log', 'سجل الإجراءات', 'clock', AuditLog]] },
 ]

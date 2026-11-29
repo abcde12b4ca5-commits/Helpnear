@@ -1,1 +1,23 @@
+# Services merged into a broader one: the old address keeps working and passes its search ranking to the new page
+/services/window-cleaning/ /services/house-cleaning/ 301
+/services/window-cleaning /services/house-cleaning/ 301
+/services/trash-bin-cleaning/ /services/house-cleaning/ 301
+/services/trash-bin-cleaning /services/house-cleaning/ 301
+/services/move-out-cleaning/ /services/house-cleaning/ 301
+/services/move-out-cleaning /services/house-cleaning/ 301
+/services/yard-cleanup/ /services/lawn-care/ 301
+/services/yard-cleanup /services/lawn-care/ 301
+/services/landscaping-mulching/ /services/lawn-care/ 301
+/services/landscaping-mulching /services/lawn-care/ 301
+/services/gardening-planting/ /services/lawn-care/ 301
+/services/gardening-planting /services/lawn-care/ 301
+/services/dog-walking/ /services/pet-sitting/ 301
+/services/dog-walking /services/pet-sitting/ 301
+/services/tv-shelf-mounting/ /services/furniture-assembly/ 301
+/services/tv-shelf-mounting /services/furniture-assembly/ 301
+/services/blinds-curtains/ /services/furniture-assembly/ 301
+/services/blinds-curtains /services/furniture-assembly/ 301
+/services/bike-help/ /services/furniture-assembly/ 301
+/services/bike-help /services/furniture-assembly/ 301
+
 /* /index.html 200

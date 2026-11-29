@@ -88,6 +88,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- invitations (invite program). Document id = the invited person's uid, so each person can be invited once ----------
+    // Created by the invited person right after sign-up (within one day); only an admin can approve or reject. The reward itself is a promise of a future fee discount, never money.
+    match /referrals/{inviteeId} {
+      allow get: if signedIn() && (uid() == inviteeId || resource.data.inviterId == uid() || isAdmin());
+      allow list: if isAdmin() || (signedIn() && resource.data.inviterId == uid());
+      allow create: if signedIn() && uid() == inviteeId
+        && allKeys(['inviterId', 'inviteeRole', 'status', 'createdAt'])
+        && str(request.resource.data.inviterId, 20, 40)
+        && request.resource.data.inviterId != uid()
+        && request.resource.data.inviteeRole == userDoc().role
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.time < userDoc().createdAt + duration.value(1, 'd')
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.inviterId));
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.adminId == uid()
+        && ((changed().hasOnly(['status', 'adminId']) && request.resource.data.status == 'rejected')
+          || (changed().hasOnly(['status', 'adminId', 'rewardedAt', 'inviterPct', 'inviteePct', 'days'])
+              && request.resource.data.status == 'rewarded'
+              && request.resource.data.rewardedAt == request.time
+              && request.resource.data.inviterPct is int && request.resource.data.inviterPct >= 0 && request.resource.data.inviterPct <= 100
+              && request.resource.data.inviteePct is int && request.resource.data.inviteePct >= 0 && request.resource.data.inviteePct <= 100
+              && request.resource.data.days is int && request.resource.data.days >= 1 && request.resource.data.days <= 3650));
+      allow delete: if false;
+    }
+
     // ---------- push tokens (FCM). Read by the owner; the edge worker reads them with its service account ----------
     match /users/{userId}/tokens/{tokenId} {
       allow get, list: if signedIn() && uid() == userId;

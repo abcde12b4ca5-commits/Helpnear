@@ -10,6 +10,12 @@ const CATEGORIES_TTL = 30 * 60_000
 const LEGAL_TTL = 60 * 60_000
 
 export const DEFAULT_CONFIG: AppConfig = {
+  referralEnabled: false,
+  referralInviterPct: 50,
+  referralInviteePct: 25,
+  referralRewardDays: 90,
+  referralMaxPerUser: 10,
+  referralBadgeAt: 3,
   signupOpen: true,
   maintenanceMode: false,
   maxWorkersPerRequest: 5,

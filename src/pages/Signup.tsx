@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { friendlyError } from '../lib/errors'
+import { claimReferral } from '../lib/referrals'
 import { ErrorBox, Field, btn, input } from '../components/ui'
-import GoogleButton, { OrDivider } from '../components/GoogleButton'
+import GoogleButton, { GoogleHint, OrDivider } from '../components/GoogleButton'
+import { takeError } from '../lib/googleFlow'
 import type { Role } from '../lib/types'
 
 export default function Signup() {
@@ -16,7 +18,7 @@ export default function Signup() {
   const [password, setPassword] = useState('')
   const [over18, setOver18] = useState(false)
   const [terms, setTerms] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(takeError) // a failed Google sign-in that went through the redirect flow leaves its message here
   const [busy, setBusy] = useState(false)
 
   async function submit(e: FormEvent) {
@@ -26,6 +28,7 @@ export default function Signup() {
     setBusy(true); setError(null)
     try {
       await signUp({ email: email.trim(), password, displayName: displayName.trim(), role })
+      await claimReferral(role)
       nav(role === 'worker' ? '/onboarding' : '/post')
     } catch (err) { setError(friendlyError(err)) } finally { setBusy(false) }
   }
@@ -35,6 +38,7 @@ export default function Signup() {
     setBusy(true); setError(null)
     try {
       const finalRole = await signUpWithGoogle({ role, displayName: displayName.trim() })
+      await claimReferral(finalRole)
       nav(finalRole === 'worker' ? '/onboarding' : '/post')
     } catch (err) { setError(friendlyError(err)) } finally { setBusy(false) }
   }
@@ -64,6 +68,7 @@ export default function Signup() {
       <button className={`${btn} w-full`} disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button>
       <OrDivider />
       <GoogleButton label="Sign up with Google" busy={busy} onClick={google} />
+      <GoogleHint />
       <p className="text-sm text-mu">Already have an account? <Link to="/login" className="font-semibold text-tx underline">Sign in</Link></p>
     </form>
     </div>

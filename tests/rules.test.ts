@@ -534,3 +534,50 @@ describe('push tokens', () => {
     await assertFails(getDoc(doc(ctx('client2').firestore(), 'users/client1/tokens/t1')))
   })
 })
+
+describe('invitations (invite program)', () => {
+  const inviter = 'i'.repeat(28)
+  const invite = (by = inviter, role = 'client') => ({ inviterId: by, inviteeRole: role, status: 'pending', createdAt: serverTimestamp() })
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore()
+      await setDoc(doc(db, `users/${inviter}`), { role: 'client', status: 'active' })
+      await setDoc(doc(db, 'users/newbie'), { role: 'client', status: 'active', createdAt: Timestamp.now() })
+      await setDoc(doc(db, 'users/oldie'), { role: 'client', status: 'active', createdAt: Timestamp.fromMillis(Date.now() - 3 * 864e5) })
+    })
+  })
+  it('lets a new account record who invited it, once', async () => {
+    const db = ctx('newbie').firestore()
+    await assertSucceeds(setDoc(doc(db, 'referrals/newbie'), invite()))
+    await assertFails(setDoc(doc(db, 'referrals/newbie'), invite()))
+  })
+  it('refuses self-invites, unknown inviters, old accounts, a wrong role, someone else\'s id and forged status', async () => {
+    const db = ctx('newbie').firestore()
+    await assertFails(setDoc(doc(db, 'referrals/newbie'), invite('newbie'.padEnd(28, 'x'))))
+    await assertFails(setDoc(doc(db, 'referrals/newbie'), invite('z'.repeat(28))))
+    await assertFails(setDoc(doc(db, 'referrals/newbie'), invite(inviter, 'worker')))
+    await assertFails(setDoc(doc(db, 'referrals/newbie'), { ...invite(), status: 'rewarded' }))
+    await assertFails(setDoc(doc(db, 'referrals/client2'), invite()))
+    await assertFails(setDoc(doc(ctx('oldie').firestore(), 'referrals/oldie'), invite()))
+  })
+  it('shows an invitation only to the inviter, the invited person and admins', async () => {
+    await assertSucceeds(setDoc(doc(ctx('newbie').firestore(), 'referrals/newbie'), invite()))
+    await assertSucceeds(getDoc(doc(ctx(inviter).firestore(), 'referrals/newbie')))
+    await assertSucceeds(getDoc(doc(ctx('newbie').firestore(), 'referrals/newbie')))
+    await assertSucceeds(getDoc(doc(ctx('admin1').firestore(), 'referrals/newbie')))
+    await assertFails(getDoc(doc(ctx('client2').firestore(), 'referrals/newbie')))
+    await assertSucceeds(getDocs(query(collection(ctx(inviter).firestore(), 'referrals'), where('inviterId', '==', inviter))))
+    await assertFails(getDocs(collection(ctx('client2').firestore(), 'referrals')))
+  })
+  it('lets only an admin approve or reject, and only while pending', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'referrals/newbie'), { inviterId: inviter, inviteeRole: 'client', status: 'pending', createdAt: Timestamp.now() }) })
+    const reward = { status: 'rewarded', adminId: 'admin1', rewardedAt: serverTimestamp(), inviterPct: 50, inviteePct: 25, days: 90 }
+    await assertFails(updateDoc(doc(ctx(inviter).firestore(), 'referrals/newbie'), reward))
+    await assertFails(updateDoc(doc(ctx('newbie').firestore(), 'referrals/newbie'), { status: 'rewarded' }))
+    const admin = ctx('admin1').firestore()
+    await assertFails(updateDoc(doc(admin, 'referrals/newbie'), { ...reward, inviterPct: 150 }))
+    await assertSucceeds(updateDoc(doc(admin, 'referrals/newbie'), reward))
+    await assertFails(updateDoc(doc(admin, 'referrals/newbie'), { status: 'rejected', adminId: 'admin1' })) // already decided
+    await assertFails(deleteDoc(doc(admin, 'referrals/newbie')))
+  })
+})

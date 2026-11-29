@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import PageHeader from '../components/PageHeader'
 import { useNavigate } from 'react-router-dom'
-import { brand } from '../config/brand'
 import { useAuth } from '../lib/auth'
 import { findBlockedKeyword, getAppConfig, getCategories } from '../lib/catalog'
 import { CELL_PRECISION, encodeGeohash } from '../lib/geo'
@@ -60,7 +59,7 @@ export default function NewRequest() {
       if (!c) { setError(`${label}choose a service.`); return }
       if (off(p)) { setError(`${label}${c.name} is not available in ${place.state} yet.`); return }
       const blocked = findBlockedKeyword(`${p.title} ${p.description}`, c.blockedKeywords)
-      if (blocked) { setError(`${label}this service isn't available on ${brand.name} (mentions "${blocked}"). Regulated work needs a licensed professional.`); return }
+      if (blocked) { setError(`${label}this request mentions "${blocked}", which is not part of this service. If it has its own service in the list, choose that one instead.`); return }
     }
     setBusy(true); setError(null)
     try {
@@ -107,7 +106,7 @@ export default function NewRequest() {
               <div role="group" aria-label="Service" className="grid max-h-72 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                 {cats.map((x) => <button type="button" key={x.id} className="hn-tile" aria-pressed={p.categoryId === x.id} onClick={() => patch(p.key, { categoryId: x.id })}>{x.name}</button>)}
               </div>
-              {c && <p className="rounded-xl bg-bg p-3 text-xs text-mu">Allowed: {c.allowedServices.join('; ')}.{c.notes ? ` ${c.notes}` : ''} Work that needs a license (electrical, plumbing, HVAC, gas) is not allowed.</p>}
+              {c && <p className="rounded-xl bg-bg p-3 text-xs text-mu">Allowed: {c.allowedServices.join('; ')}.{c.notes ? ` ${c.notes}` : ''} {c.riskLevel === 'low' ? ' Work that needs a license (electrical, plumbing, HVAC, gas) is not part of this service.' : ' Check any license your state requires before you hire.'}</p>}
               {c && off(p) && place && <p role="alert" className="text-sm text-danger-tx">{c.name} is not available in {place.state} yet.</p>}
               <Field label="How many workers for this job?" htmlFor={`wn-${p.key}`}>
                 <select id={`wn-${p.key}`} className={`${input} max-w-[8rem]`} value={p.workersNeeded} onChange={(e) => patch(p.key, { workersNeeded: Number(e.target.value) })}>

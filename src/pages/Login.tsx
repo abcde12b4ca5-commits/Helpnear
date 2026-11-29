@@ -3,14 +3,15 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { friendlyError } from '../lib/errors'
 import { ErrorBox, Field, btn, input } from '../components/ui'
-import GoogleButton, { OrDivider } from '../components/GoogleButton'
+import GoogleButton, { GoogleHint, OrDivider } from '../components/GoogleButton'
+import { takeError } from '../lib/googleFlow'
 
 export default function Login() {
   const { signIn, signInWithGoogle } = useAuth()
   const nav = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(takeError) // a failed Google sign-in that went through the redirect flow leaves its message here
   const [busy, setBusy] = useState(false)
 
   async function submit(e: FormEvent) {
@@ -34,6 +35,7 @@ export default function Login() {
       <button className={`${btn} w-full`} disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
       <OrDivider />
       <GoogleButton label="Sign in with Google" busy={busy} onClick={google} />
+      <GoogleHint />
       <p className="text-sm text-mu">New here? <Link to="/signup" className="font-semibold text-tx underline">Create an account</Link></p>
     </form>
     </div>

@@ -5,6 +5,13 @@ export type Urgency = 'asap' | 'this_week' | 'flexible'
 export type ContactMethod = 'phone' | 'email' | 'text'
 
 export interface AppConfig {
+  /** Invite program. Rewards are discounts on FUTURE platform fees (fees are not enabled yet), granted by an admin after the invited person's first confirmed job. */
+  referralEnabled: boolean
+  referralInviterPct: number
+  referralInviteePct: number
+  referralRewardDays: number
+  referralMaxPerUser: number
+  referralBadgeAt: number
   signupOpen: boolean
   maintenanceMode: boolean
   maxWorkersPerRequest: number
@@ -202,4 +209,19 @@ export interface StrikeDoc {
   note: string
   createdAt: Timestamp | null
   by: 'admin' | 'system'
+}
+
+/** One invitation. The document id is the invited person's uid, so each person can be invited once. */
+export interface ReferralDoc {
+  id: string
+  inviterId: string
+  inviteeRole: Role
+  status: 'pending' | 'rewarded' | 'rejected'
+  createdAt: Timestamp
+  /** Set by an admin when the reward is approved: the discounts promised for the future, frozen at that moment. */
+  rewardedAt?: Timestamp
+  inviterPct?: number
+  inviteePct?: number
+  days?: number
+  adminId?: string
 }

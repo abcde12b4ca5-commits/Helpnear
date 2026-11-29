@@ -13,6 +13,8 @@ import starter from '../../config/starter-categories.json'
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 const states = (s: string) => [...new Set(s.split(/[ ,]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z]{2}$/.test(x)))]
 const words = (s: string) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)
+// Services that absorbed others (house cleaning now includes windows and trash bins, and so on).
+const MERGE_PARENTS = new Set(['house-cleaning', 'lawn-care', 'pet-sitting', 'furniture-assembly'])
 const blank = (id: string, name: string): Category => ({ id, name, enabled: false, riskLevel: 'low', requiresLicenseCheck: false, allowedServices: [], blockedKeywords: [], notes: '', disabledStates: [] })
 
 function Row({ cat, onSaved, onError }: { cat: Category; onSaved: () => void; onError: (m: string) => void }) {
@@ -21,22 +23,21 @@ function Row({ cat, onSaved, onError }: { cat: Category; onSaved: () => void; on
   const [services, setServices] = useState(cat.allowedServices.join('\n'))
   const [blocked, setBlocked] = useState(cat.blockedKeywords.join(', '))
   const [off, setOff] = useState((cat.disabledStates ?? []).join(', '))
-  const locked = c.riskLevel !== 'low' || c.requiresLicenseCheck // can only be enabled after a license-verification feature exists
   async function save() {
     if (!user) return
-    const { id, ...data } = { ...c, enabled: locked ? false : c.enabled, allowedServices: lines(services), blockedKeywords: words(blocked), disabledStates: states(off) }
+    const { id, ...data } = { ...c, allowedServices: lines(services), blockedKeywords: words(blocked), disabledStates: states(off) }
     try { await adminWrite(user.uid, 'update-category', `categories/${id}`, (b) => b.set(doc(db, `categories/${id}`), data)); onSaved() } catch (e) { onError(friendlyError(e)) }
   }
   return (
     <li className={`${card} space-y-2`}>
       <div className="flex flex-wrap items-center gap-3">
         <strong className="text-sm">{c.name}</strong><code className="text-xs text-mu ad-ltr">{c.id}</code>
-        <label className="flex items-center gap-1 text-sm"><input type="checkbox" disabled={locked} checked={c.enabled && !locked} onChange={(e) => setC({ ...c, enabled: e.target.checked })} /> مفعّلة</label>
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={c.enabled} onChange={(e) => setC({ ...c, enabled: e.target.checked })} /> مفعّلة</label>
         <select aria-label="مستوى الخطورة" dir="ltr" className={`${input} w-auto`} value={c.riskLevel} onChange={(e) => setC({ ...c, riskLevel: e.target.value as Category['riskLevel'] })}>
           <option value="low">منخفض</option><option value="regulated">منظَّم (يحتاج ترخيصًا)</option><option value="high">مرتفع</option>
         </select>
       </div>
-      {locked && <p className="text-xs text-warn-tx">لا يمكن تفعيلها حتى تتوفر ميزة التحقق من التراخيص.</p>}
+      {(c.riskLevel !== 'low' || c.requiresLicenseCheck) && <p className="text-xs text-mu">خدمة منظَّمة أو عالية الخطورة: الموقع لا يتحقق من أي ترخيص. كل عامل يكتب بيانات ترخيصه بنفسه ويظهر للعميل كمعلومة «غير موثّقة».</p>}
       <textarea aria-label="الخدمات المسموحة، واحدة في كل سطر" dir="ltr" rows={3} className={input} value={services} onChange={(e) => setServices(e.target.value)} />
       <input aria-label="الكلمات المحظورة، مفصولة بفواصل" dir="ltr" className={input} placeholder="الكلمات المحظورة، مفصولة بفواصل" value={blocked} onChange={(e) => setBlocked(e.target.value)} />
       <input aria-label="الولايات التي تتوقف فيها هذه الخدمة" dir="ltr" className={input} placeholder="الولايات التي تتوقف فيها الخدمة، مثل NY, CA (فارغ = متاحة في كل مكان)" value={off} onChange={(e) => setOff(e.target.value)} />
@@ -61,23 +62,44 @@ export default function Categories() {
     try { await adminWrite(user.uid, 'create-category', `categories/${id}`, (b) => b.set(doc(db, `categories/${id}`), data)); setNewId(''); setNewName(''); reload() } catch (e) { setErr(friendlyError(e)) }
   }
   const [info, setInfo] = useState<string | null>(null)
-  const missing = cats ? (starter as Category[]).filter((s) => !cats.some((c) => c.id === s.id)) : []
-  async function addMissing() {
-    if (!user || missing.length === 0) return
+  // What the standard list says should change in your database: services you do not have yet, merged services that must be switched off,
+  // and the wording of the services that absorbed them (or that are still closed and so safe to refresh). Open services you edited yourself are never overwritten.
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const std = starter as Category[]
+  const missing = cats ? std.filter((s) => !cats.some((c) => c.id === s.id)) : []
+  const retire = cats ? std.filter((s) => s.notes.startsWith('Merged into') && cats.some((c) => c.id === s.id && c.enabled)) : []
+  const refresh = cats ? std.filter((s) => {
+    const c = cats.find((x) => x.id === s.id)
+    if (!c || s.notes.startsWith('Merged into')) return false
+    if (!(MERGE_PARENTS.has(s.id) || !c.enabled)) return false
+    return !same([c.name, c.allowedServices, c.blockedKeywords, c.notes], [s.name, s.allowedServices, s.blockedKeywords, s.notes])
+  }) : []
+  const total = missing.length + retire.length + refresh.length
+  async function applyStandard() {
+    if (!user || total === 0) return
     setErr(null); setInfo(null)
     try {
-      await adminWrite(user.uid, 'add-starter-services', `categories/(${missing.length})`, (b) => missing.forEach(({ id, ...data }) => b.set(doc(db, `categories/${id}`), data)))
-      setInfo(`تمت إضافة ${missing.length} خدمة.`); reload()
+      await adminWrite(user.uid, 'sync-starter-services', `categories/(${total})`, (b) => {
+        missing.forEach(({ id, ...data }) => b.set(doc(db, `categories/${id}`), data))
+        retire.forEach(({ id }) => b.update(doc(db, `categories/${id}`), { enabled: false }))
+        refresh.forEach((s) => b.update(doc(db, `categories/${s.id}`), { name: s.name, allowedServices: s.allowedServices, blockedKeywords: s.blockedKeywords, notes: s.notes }))
+      })
+      setInfo(`تم: ${missing.length} خدمة أُضيفت، ${retire.length} خدمة مدمجة أُوقفت، ${refresh.length} خدمة حُدّثت.`); reload()
     } catch (e) { setErr(friendlyError(e)) }
   }
   if (!cats) return err ? <ErrorBox message={err} /> : <Spinner label="جارٍ التحميل..." />
   return (
     <div className="space-y-4">
       <ErrorBox message={err} />
-      {missing.length > 0 && (
+      {total > 0 && (
         <div className={`${card} space-y-2`}>
-          <p className="text-sm"><strong>{missing.length} خدمة قياسية غير موجودة في قاعدة بياناتك بعد</strong>: {missing.map((m) => m.name).join(', ')}.</p>
-          <button className={btn} onClick={addMissing}>إضافة الخدمات الناقصة ({missing.length})</button>
+          <p className="text-sm"><strong>تحديث الخدمات القياسية ({total} تغيير)</strong></p>
+          <ul className="list-disc pr-5 text-sm">
+            {missing.length > 0 && <li>{missing.length} خدمة غير موجودة في قاعدة بياناتك (تُضاف متوقفة): {missing.map((m) => m.name).join('، ')}.</li>}
+            {retire.length > 0 && <li>{retire.length} خدمة اندمجت في خدمة أوسع وستُوقف: {retire.map((m) => m.name).join('، ')}.</li>}
+            {refresh.length > 0 && <li>{refresh.length} خدمة سيتحدّث اسمها ووصف أعمالها: {refresh.map((m) => m.name).join('، ')}.</li>}
+          </ul>
+          <button className={btn} onClick={applyStandard}>تطبيق التحديث ({total})</button>
         </div>
       )}
       {info && <p className="text-sm text-ok" role="status">{info}</p>}

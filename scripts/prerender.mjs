@@ -27,25 +27,49 @@ const DISCLAIMER = `${BRAND} is a platform that connects people. We are not a co
 
 // Helpful, non-numeric guidance per category (no invented prices). Extend over time: richer content ranks better.
 const GUIDE = {
-  'house-cleaning': ['List the number of bedrooms and bathrooms, pets, and whether you want a one-time deep clean or a recurring visit.', 'Ask what is included, who brings supplies and equipment, and how they handle damage or missed spots.'],
+  "plumbing": ["Say what is leaking or blocked, where it is, and whether the water can be shut off.", "Ask whether the quote covers parts, and what happens if the cause turns out to be bigger than it looked."],
+  "water-heater": ["Share the type (tank or tankless), the fuel (gas or electric), the age and the size if you know it.", "Ask whether removal of the old unit and any permit are included in the price."],
+  "electrical": ["Describe what is not working, which rooms are affected, and what happened just before.", "Ask whether the quote covers materials and any permit or inspection your area requires."],
+  "hvac": ["Share the system type, its age, the symptom, and whether it is a house or an apartment unit.", "Ask whether the visit fee is credited toward the repair and whether a written estimate comes first."],
+  "appliance-repair": ["Give the brand, the model number and the exact symptom, and say how old the appliance is.", "Ask about the call-out fee and whether repairs carry any warranty."],
+  "roofing": ["Say where the leak shows inside, how old the roof is, and what the roof is made of.", "Ask for photos of the damage before and after, and who handles cleanup of nails and debris."],
+  "garage-door": ["Say whether the door will not open, makes noise, or came off its track, and give the door size.", "Ask whether springs and the opener are included in the price."],
+  "windows-doors-install": ["Give the number and size of the windows or doors, the type of frame, and whether you want a standard or custom fit.", "Ask who orders the product, the lead time, and how the old units are removed."],
+  "kitchen-bath-remodel": ["Describe the size of the room, what you want changed, and whether the layout stays the same.", "Ask for a written scope, a timeline and how changes during the work are priced."],
+  "concrete-masonry": ["Give the size of the area, what is wrong with it now, and whether you want repair or a new surface.", "Ask about the curing time before you can walk or drive on it."],
+  "insulation": ["Share where you want it (attic, walls or crawl space), the size and what is there now.", "Ask about the type of material and the thickness or rating they will use."],
+  "siding": ["Say how much of the wall is damaged, what the siding is made of, and whether it is a repair or a full replacement.", "Ask whether the quote includes trim, flashing and disposal."],
+  "waterproofing-foundation": ["Describe where the water comes in, how often, and any cracks you can see.", "Ask what is guaranteed and for how long."],
+  "chimney-fireplace": ["Say what kind of fireplace you have and when it was last cleaned or inspected.", "Ask whether the visit includes an inspection report."],
+  "generator-install": ["Say what you want to power, the size of the house, and the fuel available (natural gas or propane).", "Ask who handles permits and the transfer switch."],
+  "water-filtration": ["Say whether you want to remove a taste, hardness or a specific contaminant, and share any test results.", "Ask about filter changes and what they cost each year."],
+  "mold-remediation": ["Say where you see or smell mold, how big the area is, and whether there was a leak or flood.", "Ask what testing is included and whether the cause of the moisture is dealt with."],
+  "home-security-install": ["Say how many doors and windows you want covered, whether you want cameras, and if you rent or own.", "Ask about monthly fees, and who owns the equipment."],
+  "irrigation": ["Say how many zones you have, what is not working, and where the control box is.", "Ask whether the visit covers a full check of every zone."],
+  "pest-control": ["Describe what you see, where, and for how long, and mention children and pets at home.", "Ask which products are used and how long to stay out of treated areas."],
+  "locksmith": ["Say whether you are locked out, need a new lock or want your locks rekeyed.", "Ask for the full price before they start, including any call-out fee."],
+  "pool-service": ["Share the pool type and size, whether it is indoors or out, and what the water looks like now.", "Ask what chemicals and equipment checks are included in each visit."],
+  "tree-removal": ["Share how tall the tree is, where it stands, and what is near it, such as wires, fences and roofs.", "Ask for proof of insurance and whether stump removal and cleanup are included."],
+  "junk-hauling": ["List what needs to go, how much of it, and where it is, such as the curb, the garage or upstairs.", "Ask whether the price includes loading, stairs and disposal fees."],
+  'house-cleaning': ['List the number of bedrooms and bathrooms, pets, and whether you want a one-time deep clean, a recurring visit, or extras like windows and trash bins.', 'Ask what is included, who brings supplies and equipment, and how they handle damage or missed spots.'],
   'window-cleaning': ['Say how many windows, which floors, and whether you need screens and tracks cleaned too.', 'Ask whether they work on upper floors and what safety equipment they use.'],
   'pressure-washing': ['Note the surfaces (concrete, siding, fence, deck) and rough square footage.', 'Ask what pressure they use on each surface, since too much can damage wood and siding.'],
   'carpet-upholstery-cleaning': ['Describe the rooms or furniture, the fabric type, and any stains or pet issues.', 'Ask about drying time and whether the method suits your carpet or fabric.'],
   painting: ['Say which rooms or exterior areas, ceiling height, and whether walls need repair first.', 'Ask who supplies paint and primer, how many coats are included, and how they protect floors and furniture.'],
   handyman: ['Make a list of small jobs so they can be quoted together.', 'Work that needs a license (electrical, plumbing, gas, HVAC) is not allowed here and needs a licensed professional.'],
-  'furniture-assembly': ['List each item and brand, and say if it is already in the room.', 'Ask whether they bring their own tools and whether they haul away packaging.'],
+  'furniture-assembly': ['List each item and brand (furniture, a TV or shelf to mount, blinds, a bike) and say if it is already in the room.', 'Ask whether they bring their own tools and whether they haul away packaging.'],
   'tv-shelf-mounting': ['Share the TV size, wall type, and whether you want the wires hidden without new electrical wiring.', 'Ask about the mount type and how they locate studs or choose anchors.'],
   'drywall-repair': ['Describe the damage size and whether you want texture and paint matched.', 'Ask how many visits are needed, since patches need drying time.'],
   'flooring-installation': ['Give the room sizes, the flooring type, and whether old flooring must be removed.', 'Ask about subfloor preparation, and check whether permits or HOA rules apply.'],
   'fence-work': ['Say whether it is a repair or new fence, the length, and the material.', 'Check permit and HOA rules before work starts, and confirm property lines.'],
   'deck-work': ['Describe the size, material, and condition of the existing deck.', 'Ask about permits, which are often required for new decks.'],
   'gutter-cleaning': ['Give the number of stories and the rough length of gutters.', 'Ask whether they also flush the downspouts and check for sagging.'],
-  'lawn-care': ['Share the lawn size, how often you want service, and gate access.', 'Ask whether trimming, edging, and cleanup after mowing are included.'],
+  'lawn-care': ['Share the lawn size, how often you want service, gate access, and whether you also want leaf cleanup, mulching or planting.', 'Ask whether trimming, edging, and cleanup after mowing are included.'],
   'yard-cleanup': ['List what needs to go (leaves, brush, small branches) and how much.', 'Tree removal is not covered here; ask about bagging versus hauling away.'],
   'garage-cleanout': ['List what needs sorting, the rough size of the garage, and whether you want shelving or labeling.', 'Hauling away waste is not included. Ask about hazardous items before the visit.'],
   'home-organizing': ['Say which rooms or closets, and how you want things grouped.', 'Ask whether they bring containers and labels, or work with what you already own.'],
   'move-out-cleaning': ['Share the home size and whether it is empty, plus any appliances to clean inside.', 'Ask about timing for a move-out deadline or a same-day Airbnb turnover.'],
-  'pet-sitting': ['Describe your pets, feeding and medication routine, and the dates you need.', 'Ask about a meet-and-greet first and what happens in an emergency.'],
+  'pet-sitting': ['Describe your pets, feeding and medication routine, the dates you need, and whether you want visits, walks or overnight stays.', 'Ask about a meet-and-greet first and what happens in an emergency.'],
   'dog-walking': ['Share your dog size, temperament, walk length and how often you want walks.', 'Ask how they handle leash rules and the weather.'],
   'car-detailing': ['Say the vehicle type and whether you need interior, exterior or both.', 'Ask whether they bring water and power or need access to yours.'],
   'holiday-lights': ['Describe the roofline or trees, the lights you have, and the date to switch on.', 'Ask about ladder safety and when they take the lights down.'],
@@ -138,7 +162,7 @@ ${FONT_PRELOAD}
 <script type="application/ld+json">${JSON.stringify(jsonld)}</script></head>
 <body><nav aria-label="Main"><div class="w"><a href="/" class="logo" aria-label="${esc(BRAND)} home"><i aria-hidden="true">${LOGO}</i>${esc(BRAND_HEAD)}<em>${esc(BRAND_TAIL)}</em></a><a class="l" href="/services/">Services</a><a class="l" href="/how-it-works">How it works</a><a class="l" href="/blog">Blog</a><a class="l" href="/login">Sign in</a><a class="cta y sm" href="/signup?role=worker">Join as a worker</a><button id=\"tg\" type=\"button\" aria-label=\"Switch between day and night mode\">◐</button></div></nav>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
-<footer><p class="f fb">${esc(BRAND)}</p><p>${esc(DISCLAIMER)} Electrical, plumbing and HVAC aren’t offered because they require a license.</p><p><a href="/locations/">Cities</a> · <a href="/blog">Blog</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a></p></footer>
+<footer><p class="f fb">${esc(BRAND)}</p><p>${esc(DISCLAIMER)} Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p><p><a href="/locations/">Cities</a> · <a href="/blog">Blog</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a></p></footer>
 <script>document.getElementById('tg').addEventListener('click',function(){var n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('hn-theme',n)}catch(e){}})</script></body></html>`
 }
 
@@ -157,7 +181,7 @@ function faqFor(cat, where) {
 }
 
 const { cats, source } = await loadData()
-const enabledCats = cats.filter((c) => c.enabled && c.riskLevel === 'low')
+const enabledCats = cats.filter((c) => c.enabled)
 const urls = [{ path: '/', pri: '1.0' }, { path: '/services/', pri: '0.8' }, { path: '/how-it-works', pri: '0.5' }]
 
 async function write(path, html) {
@@ -188,6 +212,7 @@ await write('/how-it-works', page({
 
 // Hub
 const ICONS = {
+  plumbing: '🚰', 'water-heater': '♨️', electrical: '⚡', hvac: '❄️', 'appliance-repair': '🧺', roofing: '🏠', 'garage-door': '🚪', 'windows-doors-install': '🪟', 'kitchen-bath-remodel': '🛁', 'concrete-masonry': '🧱', insulation: '🧤', siding: '🏘️', 'waterproofing-foundation': '💧', 'chimney-fireplace': '🔥', 'generator-install': '🔌', 'water-filtration': '🚿', 'mold-remediation': '🧫', 'home-security-install': '📹', irrigation: '💦', 'pest-control': '🐜', locksmith: '🔑', 'pool-service': '🏊', 'tree-removal': '🌳', 'junk-hauling': '🚛',
   'house-cleaning': '🧹', 'move-out-cleaning': '🧽', 'window-cleaning': '🪟', 'carpet-upholstery-cleaning': '🛋️', 'pressure-washing': '💦', 'trash-bin-cleaning': '🗑️', 'car-detailing': '🚗',
   handyman: '🔧', 'furniture-assembly': '🪑', 'tv-shelf-mounting': '📺', 'drywall-repair': '🧱', 'flooring-installation': '🪵', painting: '🎨', 'furniture-refinishing': '🖌️', 'blinds-curtains': '🏠', 'fence-work': '🚧', 'deck-work': '🏡',
   'lawn-care': '🌱', 'yard-cleanup': '🍃', 'gardening-planting': '🌷', 'landscaping-mulching': '🌳', 'gutter-cleaning': '🍂', 'snow-removal': '❄️', 'holiday-lights': '💡',
@@ -195,11 +220,12 @@ const ICONS = {
   'errand-running': '🛍️', 'pet-sitting': '🐾', 'dog-walking': '🐕', 'house-sitting': '🔑', photography: '📷', 'bike-help': '🚲',
 }
 const HUB_GROUPS = [
-  ['Cleaning', ['house-cleaning', 'move-out-cleaning', 'window-cleaning', 'carpet-upholstery-cleaning', 'pressure-washing', 'trash-bin-cleaning', 'car-detailing']],
-  ['Repairs and installation', ['handyman', 'furniture-assembly', 'tv-shelf-mounting', 'drywall-repair', 'flooring-installation', 'painting', 'furniture-refinishing', 'blinds-curtains', 'fence-work', 'deck-work']],
-  ['Yard and outdoors', ['lawn-care', 'yard-cleanup', 'gardening-planting', 'landscaping-mulching', 'gutter-cleaning', 'snow-removal', 'holiday-lights']],
+  ['Cleaning', ['house-cleaning', 'carpet-upholstery-cleaning', 'pressure-washing', 'car-detailing']],
+  ['Repairs and installation', ['handyman', 'furniture-assembly', 'drywall-repair', 'flooring-installation', 'painting', 'furniture-refinishing', 'fence-work', 'deck-work']],
+  ['Yard and outdoors', ['lawn-care', 'gutter-cleaning', 'snow-removal', 'holiday-lights']],
   ['Home help and organizing', ['garage-cleanout', 'home-organizing', 'home-tech-help', 'laundry-help', 'sewing-alterations', 'event-setup-help']],
-  ['Errands, pets and more', ['errand-running', 'pet-sitting', 'dog-walking', 'house-sitting', 'photography', 'bike-help']],
+  ['Errands, pets and more', ['errand-running', 'pet-sitting', 'house-sitting', 'photography']],
+  ['Licensed trades and larger projects', ['plumbing', 'water-heater', 'electrical', 'hvac', 'appliance-repair', 'roofing', 'garage-door', 'windows-doors-install', 'kitchen-bath-remodel', 'concrete-masonry', 'insulation', 'siding', 'waterproofing-foundation', 'chimney-fireplace', 'generator-install', 'water-filtration', 'mold-remediation', 'home-security-install', 'irrigation', 'pest-control', 'locksmith', 'pool-service', 'tree-removal', 'junk-hauling']],
 ]
 const hubCard = (c) => `<li><a class="svc" href="/services/${c.id}/"><i class="ic" aria-hidden="true">${ICONS[c.id] ?? '🛠️'}</i><span class="tx"><b>${esc(c.name)}</b><small>${esc((GUIDE[c.id] ?? [`Post a request and local workers can send you a price.`])[0])}</small></span><i class="go" aria-hidden="true">→</i></a></li>`
 const grouped = new Set(HUB_GROUPS.flatMap(([, ids]) => ids))

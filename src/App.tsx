@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import TermsGate from './components/TermsGate'
 import { RequireAnyRole, RequireRole, RequireWorkerOnboarding } from './components/Guards'
+import Invite from './pages/Invite'
 import Home from './pages/Home'
 const HowItWorks = lazy(() => import('./pages/HowItWorks'))
 const Legal = lazy(() => import('./pages/Legal'))
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/legal/:id" element={<Legal />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/invite" element={<RequireAnyRole><Invite /></RequireAnyRole>} />
         <Route path="/onboarding" element={<RequireWorkerOnboarding><Onboarding /></RequireWorkerOnboarding>} />
         <Route path="/profile" element={<RequireRole role="worker"><MyProfile /></RequireRole>} />
         <Route path="/post" element={<RequireRole role="client"><NewRequest /></RequireRole>} />

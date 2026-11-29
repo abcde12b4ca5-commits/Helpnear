@@ -1,3 +1,7 @@
+import { upgradeWorkerCategories } from './categoryAliases'
+import { friendlyError } from './errors'
+import { saveError, saveIntent, takeIntent, shouldRedirectForGoogle } from './googleFlow'
+import { useNavigate } from 'react-router-dom'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   createUserWithEmailAndPassword,
@@ -8,6 +12,9 @@ import {
   sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  type UserCredential,
   signOut as fbSignOut,
   type User,
 } from 'firebase/auth'
@@ -101,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (p?.role === 'worker') {
       const ws = await getDoc(doc(db, `workers/${u.uid}`))
       w = ws.exists() ? (ws.data() as WorkerDoc) : null
+      if (w) w = await upgradeWorkerCategories(u.uid, w) // services merged since the worker signed up are carried over
     }
     setWorker(w)
     // Cached only when the profile is complete (a worker still in onboarding has no worker doc yet, so that state is never cached)
@@ -108,6 +116,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => onAuthStateChanged(auth, (u) => { load(u).catch(() => undefined).finally(() => setLoading(false)) }), [load])
+
+  /** Everything that happens after Google has identified the person (the same for the popup and the redirect flow). */
+  const completeGoogleSignUp = useCallback(async (cred: UserCredential, role: Role, displayName: string): Promise<Role> => {
+    const existing = await getDoc(doc(db, `users/${cred.user.uid}`))
+    if (existing.exists()) { // already registered: just sign in
+      await load(cred.user)
+      return (existing.data() as UserDoc).role
+    }
+    const isNew = getAdditionalUserInfo(cred)?.isNewUser ?? false
+    const undo = () => (isNew ? cred.user.delete() : fbSignOut(auth)).catch(() => undefined) // never leave an account without a profile
+    const terms = await getLegal('terms')
+    const privacy = await getLegal('privacy')
+    if (!terms || !privacy) { await undo(); throw new Error('Legal documents are not available yet. Please try again later.') }
+    const email = cred.user.email
+    const name = (displayName || cred.user.displayName || email?.split('@')[0] || 'User').slice(0, 60)
+    try {
+      await setDoc(doc(db, `users/${cred.user.uid}`), {
+        role, displayName: name, email, termsVersion: terms.version, privacyVersion: privacy.version,
+        termsAcceptedAt: serverTimestamp(), over18: true, status: 'active', createdAt: serverTimestamp(),
+      })
+    } catch (e) { await undo(); throw e }
+    await load(cred.user)
+    return role
+  }, [load])
+  const completeGoogleSignIn = useCallback(async (cred: UserCredential) => {
+    const existing = await getDoc(doc(db, `users/${cred.user.uid}`))
+    if (existing.exists()) { await load(cred.user); return }
+    // No Helpnear profile: do not leave a half-created account behind.
+    if (getAdditionalUserInfo(cred)?.isNewUser) await cred.user.delete().catch(() => undefined)
+    else await fbSignOut(auth).catch(() => undefined)
+    throw new Error('No Helpnear account found for this Google account. Please create an account first.')
+  }, [load])
+
+  // Back from Google (redirect flow on phones / the installed app): finish the sign-in or sign-up that was started, then go where the popup flow would have gone.
+  // The redirect result is only read when a sign-in was started here (see googleFlow.ts), so ordinary page loads pay nothing.
+  const navigate = useNavigate()
+  useEffect(() => {
+    const intent = takeIntent()
+    if (!intent) return
+    void (async () => {
+      try {
+        const cred = await getRedirectResult(auth, browserPopupRedirectResolver)
+        if (!cred) return // came back without finishing (for example the person pressed back)
+        if (intent.mode === 'signup') {
+          const role = await completeGoogleSignUp(cred, intent.role, intent.displayName)
+          const { claimReferral } = await import('./referrals')
+          await claimReferral(role)
+          navigate(role === 'worker' ? '/onboarding' : '/post', { replace: true })
+        } else {
+          await completeGoogleSignIn(cred)
+          navigate('/', { replace: true })
+        }
+      } catch (e) {
+        saveError(friendlyError(e))
+        navigate(intent.mode === 'signup' ? '/signup' : '/login', { replace: true })
+      }
+    })()
+  }, [completeGoogleSignUp, completeGoogleSignIn, navigate])
 
   const value = useMemo<AuthState>(() => ({
     user, profile, worker, loading, verified, isAdmin,
@@ -138,37 +204,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const privacy = await getLegal('privacy')
       if (!terms || !privacy) throw new Error('Legal documents are not available yet. Please try again later.')
       ensureAppCheck()
+      if (shouldRedirectForGoogle()) { // phones and the installed app: the page leaves for Google and finishes in the effect above when it returns
+        saveIntent({ mode: 'signup', role, displayName })
+        return signInWithRedirect(auth, new GoogleAuthProvider(), browserPopupRedirectResolver) as Promise<never>
+      }
       const cred = await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver)
-      const existing = await getDoc(doc(db, `users/${cred.user.uid}`))
-      if (existing.exists()) { // already registered: just sign in
-        await load(cred.user)
-        return (existing.data() as UserDoc).role
-      }
-      const isNew = getAdditionalUserInfo(cred)?.isNewUser ?? false
-      const email = cred.user.email
-      const name = (displayName || cred.user.displayName || email?.split('@')[0] || 'User').slice(0, 60)
-      try {
-        await setDoc(doc(db, `users/${cred.user.uid}`), {
-          role, displayName: name, email, termsVersion: terms.version, privacyVersion: privacy.version,
-          termsAcceptedAt: serverTimestamp(), over18: true, status: 'active', createdAt: serverTimestamp(),
-        })
-      } catch (e) {
-        if (isNew) await cred.user.delete().catch(() => undefined) // avoid an orphan account without a profile
-        else await fbSignOut(auth).catch(() => undefined)
-        throw e
-      }
-      await load(cred.user)
-      return role
+      return completeGoogleSignUp(cred, role, displayName)
     },
     async signInWithGoogle() {
       ensureAppCheck()
+      if (shouldRedirectForGoogle()) {
+        saveIntent({ mode: 'signin' })
+        return signInWithRedirect(auth, new GoogleAuthProvider(), browserPopupRedirectResolver) as Promise<never>
+      }
       const cred = await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver)
-      const existing = await getDoc(doc(db, `users/${cred.user.uid}`))
-      if (existing.exists()) { await load(cred.user); return }
-      // No Helpnear profile: do not leave a half-created account behind.
-      if (getAdditionalUserInfo(cred)?.isNewUser) await cred.user.delete().catch(() => undefined)
-      else await fbSignOut(auth).catch(() => undefined)
-      throw new Error('No Helpnear account found for this Google account. Please create an account first.')
+      await completeGoogleSignIn(cred)
     },
     async signOut() { await fbSignOut(auth) },
     async resendVerification() { if (auth.currentUser) await sendEmailVerification(auth.currentUser) },
@@ -178,7 +228,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await auth.currentUser.getIdToken(true) // rules read email_verified from the token
       await load(auth.currentUser, true) // always fresh after an edit
     },
-  }), [user, profile, worker, loading, verified, isAdmin, load])
+  }), [user, profile, worker, loading, verified, isAdmin, load, completeGoogleSignUp, completeGoogleSignIn])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
