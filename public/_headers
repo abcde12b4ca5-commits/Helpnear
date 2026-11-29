@@ -54,6 +54,10 @@
 /auth-check
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/auth/google
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
 /profile
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store

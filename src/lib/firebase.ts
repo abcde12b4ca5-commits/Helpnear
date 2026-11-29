@@ -3,12 +3,10 @@ import { CustomProvider, initializeAppCheck, ReCaptchaV3Provider } from 'firebas
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, connectAuthEmulator } from 'firebase/auth'
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore'
 import { getTurnstileToken } from './turnstile'
-import { sameSiteHandlerWanted } from './googleFlow'
 
 export const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  // Phones and the installed app use the site's own address for Firebase's sign-in helper page (served by functions/__/auth); computers use the Firebase address.
-  authDomain: sameSiteHandlerWanted() ? location.host : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,

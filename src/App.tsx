@@ -20,6 +20,7 @@ const Chat = lazy(() => import('./pages/Chat'))
 const Admin = lazy(() => import('./pages/Admin'))
 const Invite = lazy(() => import('./pages/Invite'))
 const AuthCheck = lazy(() => import('./pages/AuthCheck'))
+const GoogleReturn = lazy(() => import('./pages/GoogleReturn'))
 
 export default function App() {
   return (
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/legal/:id" element={<Legal />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/auth/google" element={<GoogleReturn />} />
         <Route path="/auth-check" element={<AuthCheck />} />
         <Route path="/invite" element={<RequireAnyRole><Invite /></RequireAnyRole>} />
         <Route path="/onboarding" element={<RequireWorkerOnboarding><Onboarding /></RequireWorkerOnboarding>} />

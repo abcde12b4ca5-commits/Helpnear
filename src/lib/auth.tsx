@@ -1,8 +1,8 @@
 import { upgradeWorkerCategories } from './categoryAliases'
 import { friendlyError } from './errors'
-import { GOOGLE_IN_APP_MESSAGE, googleBlockedInApp, saveError, saveIntent, takeIntent, shouldRedirectForGoogle } from './googleFlow'
+import { OWN_RETURN_PATH, ownFlowWanted, readOwnReturn, saveError, startOwnGoogleFlow, type GoogleIntent } from './googleFlow'
 import { useNavigate } from 'react-router-dom'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   createUserWithEmailAndPassword,
   getAdditionalUserInfo,
@@ -12,8 +12,7 @@ import {
   sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
+  signInWithCredential,
   type UserCredential,
   signOut as fbSignOut,
   type User,
@@ -149,31 +148,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     throw new Error('No Helpnear account found for this Google account. Please create an account first.')
   }, [load])
 
-  // Back from Google (redirect flow on phones / the installed app): finish the sign-in or sign-up that was started, then go where the popup flow would have gone.
-  // The redirect result is only read when a sign-in was started here (see googleFlow.ts), so ordinary page loads pay nothing.
+  // Back from Google (the site's own flow on phones): finish the sign-in or sign-up that was started, then go where the popup flow would have gone.
+  // Nothing happens unless the page was opened at /auth/google, so ordinary page loads pay nothing.
   const navigate = useNavigate()
+  const finishGoogle = useCallback(async (cred: UserCredential, intent: GoogleIntent) => {
+    if (intent.mode === 'signup') {
+      const role = await completeGoogleSignUp(cred, intent.role, intent.displayName)
+      const { claimReferral } = await import('./referrals')
+      await claimReferral(role)
+      navigate(role === 'worker' ? '/onboarding' : '/post', { replace: true })
+    } else {
+      await completeGoogleSignIn(cred)
+      navigate('/', { replace: true })
+    }
+  }, [completeGoogleSignUp, completeGoogleSignIn, navigate])
+  const ownHandled = useRef(false)
   useEffect(() => {
-    const intent = takeIntent()
-    if (!intent) return
+    if (ownHandled.current || window.location.pathname !== OWN_RETURN_PATH) return
+    ownHandled.current = true
+    const r = readOwnReturn(window.location.hash)
+    const back = r.intent?.mode === 'signup' ? '/signup' : '/login'
     void (async () => {
+      if (!r.ok) { saveError(r.message); navigate(back, { replace: true }); return }
       try {
-        const cred = await getRedirectResult(auth, browserPopupRedirectResolver)
-        if (!cred) return // came back without finishing (for example the person pressed back)
-        if (intent.mode === 'signup') {
-          const role = await completeGoogleSignUp(cred, intent.role, intent.displayName)
-          const { claimReferral } = await import('./referrals')
-          await claimReferral(role)
-          navigate(role === 'worker' ? '/onboarding' : '/post', { replace: true })
-        } else {
-          await completeGoogleSignIn(cred)
-          navigate('/', { replace: true })
-        }
+        ensureAppCheck()
+        await finishGoogle(await signInWithCredential(auth, GoogleAuthProvider.credential(null, r.accessToken)), r.intent)
       } catch (e) {
         saveError(friendlyError(e))
-        navigate(intent.mode === 'signup' ? '/signup' : '/login', { replace: true })
+        navigate(back, { replace: true })
       }
     })()
-  }, [completeGoogleSignUp, completeGoogleSignIn, navigate])
+  }, [finishGoogle, navigate])
 
   const value = useMemo<AuthState>(() => ({
     user, profile, worker, loading, verified, isAdmin,
@@ -198,27 +203,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async signIn(email, password) { ensureAppCheck(); await signInWithEmailAndPassword(auth, email, password) },
     async signUpWithGoogle({ role, displayName }) {
-      if (googleBlockedInApp()) throw new Error(GOOGLE_IN_APP_MESSAGE)
       const config = await getAppConfig()
       if (!config.signupOpen) throw new Error('Sign-ups are currently closed.')
       const terms = await getLegal('terms')
       const privacy = await getLegal('privacy')
       if (!terms || !privacy) throw new Error('Legal documents are not available yet. Please try again later.')
       ensureAppCheck()
-      if (shouldRedirectForGoogle()) { // phones and the installed app: the page leaves for Google and finishes in the effect above when it returns
-        saveIntent({ mode: 'signup', role, displayName })
-        return signInWithRedirect(auth, new GoogleAuthProvider(), browserPopupRedirectResolver) as Promise<never>
-      }
+      if (ownFlowWanted()) return startOwnGoogleFlow({ mode: 'signup', role, displayName }) // phones: the site runs the sign-in itself
       const cred = await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver)
       return completeGoogleSignUp(cred, role, displayName)
     },
     async signInWithGoogle() {
-      if (googleBlockedInApp()) throw new Error(GOOGLE_IN_APP_MESSAGE)
       ensureAppCheck()
-      if (shouldRedirectForGoogle()) {
-        saveIntent({ mode: 'signin' })
-        return signInWithRedirect(auth, new GoogleAuthProvider(), browserPopupRedirectResolver) as Promise<never>
-      }
+      if (ownFlowWanted()) return startOwnGoogleFlow({ mode: 'signin' })
       const cred = await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver)
       await completeGoogleSignIn(cred)
     },
