@@ -7,6 +7,9 @@
      That worker never stores pages or data, so every page still loads fresh from the network. */
 (function () {
   'use strict'
+  // The page loads this file as /install.js?v=<fingerprint of its content> (set at build time), so it can be cached for a year; the stylesheet gets the same fingerprint.
+  var ver = ''
+  try { ver = new URL(document.currentScript.src).searchParams.get('v') || '' } catch (e) { /* no version: the stylesheet is requested without one */ }
   var KEY = 'hn-install', HIDE_MS = 14 * 864e5, SW_URL = '/firebase-messaging-sw.js'
   var ua = navigator.userAgent || ''
 
@@ -41,7 +44,7 @@
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n }
   function loadCss() {
     if (document.getElementById('hn-ib-css')) return
-    var l = el('link'); l.id = 'hn-ib-css'; l.rel = 'stylesheet'; l.href = '/install.css'; document.head.appendChild(l)
+    var l = el('link'); l.id = 'hn-ib-css'; l.rel = 'stylesheet'; l.href = '/install.css' + (ver ? '?v=' + ver : ''); document.head.appendChild(l)
   }
 
   // ---- the written guide, for the browser the person is actually using

@@ -27,7 +27,14 @@ describe('security headers (public/_headers)', () => {
   })
   it('caches the hashed build files for a year and does not cache anything else forever', () => {
     expect(val(blocks.get('/assets/*') ?? [], 'Cache-Control')).toMatch(/max-age=31536000.*immutable/)
-    for (const [path, list] of blocks) if (path !== '/assets/*') expect(val(list, 'Cache-Control'), path).not.toMatch(/immutable/)
+    // install.js and install.css are always requested with ?v=<fingerprint> (see the next test), so they can be kept for a year too.
+    const versioned = new Set(['/assets/*', '/install.js', '/install.css'])
+    for (const [path, list] of blocks) if (!versioned.has(path)) expect(val(list, 'Cache-Control'), path).not.toMatch(/immutable/)
+    for (const p of ['/install.js', '/install.css']) expect(val(blocks.get(p) ?? [], 'Cache-Control'), p).toMatch(/max-age=31536000.*immutable/)
+  })
+  it('every page loads install.js with a version in the address, otherwise a change could never reach people who cached it', () => {
+    for (const f of ['index.html', 'scripts/prerender.mjs']) expect(readFileSync(f, 'utf8'), f).toMatch(/src="\/install\.js\?v=/)
+    for (const f of ['index.html', 'scripts/prerender.mjs']) expect(readFileSync(f, 'utf8'), f).not.toMatch(/src="\/install\.js"/)
   })
   it('follows Cloudflare\'s file rules: lines under 2,000 characters, at most 100 rules, comments only on their own unindented line', () => {
     const rules = headers.split('\n')

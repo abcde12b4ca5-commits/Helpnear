@@ -3,7 +3,6 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import TermsGate from './components/TermsGate'
 import { RequireAnyRole, RequireRole, RequireWorkerOnboarding } from './components/Guards'
-import Invite from './pages/Invite'
 import Home from './pages/Home'
 const HowItWorks = lazy(() => import('./pages/HowItWorks'))
 const Legal = lazy(() => import('./pages/Legal'))
@@ -19,6 +18,8 @@ const WorkerProfile = lazy(() => import('./pages/WorkerProfile'))
 const Notifications = lazy(() => import('./pages/Notifications'))
 const Chat = lazy(() => import('./pages/Chat'))
 const Admin = lazy(() => import('./pages/Admin'))
+const Invite = lazy(() => import('./pages/Invite'))
+const AuthCheck = lazy(() => import('./pages/AuthCheck'))
 
 export default function App() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/legal/:id" element={<Legal />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/auth-check" element={<AuthCheck />} />
         <Route path="/invite" element={<RequireAnyRole><Invite /></RequireAnyRole>} />
         <Route path="/onboarding" element={<RequireWorkerOnboarding><Onboarding /></RequireWorkerOnboarding>} />
         <Route path="/profile" element={<RequireRole role="worker"><MyProfile /></RequireRole>} />

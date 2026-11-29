@@ -17,7 +17,7 @@ export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useE
     worker,
     ...(useEmulators ? ['http://localhost:8080', 'http://localhost:9099', 'ws://localhost:8080'] : []),
   ].filter(Boolean)
-  const frames = ['https://challenges.cloudflare.com', 'https://www.youtube-nocookie.com', auth, 'https://accounts.google.com', 'https://www.google.com/recaptcha/'].filter(Boolean)
+  const frames = ["'self'", 'https://challenges.cloudflare.com', 'https://www.youtube-nocookie.com', auth, 'https://accounts.google.com', 'https://www.google.com/recaptcha/'].filter(Boolean)
   const d = [
     ["default-src", "'self'"],
     ['script-src', ["'self'", ...scriptHashes.map(hash), 'https://challenges.cloudflare.com', 'https://apis.google.com', 'https://www.gstatic.com/firebasejs/', 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/'].join(' ')],

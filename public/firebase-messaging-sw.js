@@ -48,6 +48,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.mode !== 'navigate' || req.method !== 'GET') return
+  if (new URL(req.url).pathname.startsWith('/__/')) return // Firebase's sign-in helper pages: never touched by this worker
   event.respondWith((async () => {
     try {
       const preloaded = await event.preloadResponse

@@ -1,10 +1,10 @@
 import type { Role } from './types'
 
 // Google sign-in on phones and in the installed app.
-// A popup is unreliable there (the phone can reload the page while the popup is open, and the installed app has no real popups),
-// so on those devices we use the redirect flow instead. That flow only works when Firebase's helper page has the site's own address:
-// the Cloudflare variable VITE_FIREBASE_AUTH_DOMAIN must be the site's domain (the proxy in functions/__/ serves the helper page).
-// Until that is set, nothing changes: the popup is used everywhere, exactly as before.
+// A popup is unreliable there (the phone can reload the page while the popup is open, the installed app has no real popups, and browsers keep
+// Firebase's helper page from sharing storage with the site). So on those devices sign-in goes to Google in the same window and comes back (the
+// "redirect" flow), with Firebase's helper page served from the site's own address (functions/__/auth and functions/__/firebase proxy it).
+// Computers keep the popup. The one setup needed is in Google Cloud: see docs/google-signin-mobile.md.
 
 export type GoogleIntent = { mode: 'signup'; role: Role; displayName: string } | { mode: 'signin' }
 const INTENT = 'hn-google-intent'
@@ -18,12 +18,13 @@ export function isInstalledApp(): boolean {
     return (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches
   } catch { return false }
 }
-const proxied = () => authDomainIsThisSite(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN)
-
-/** Redirect flow only where it works and where the popup does not. */
-export const shouldRedirectForGoogle = () => proxied() && (looksLikePhone() || isInstalledApp())
-/** True when Google sign-in is likely to misbehave and the person should know about the alternative. */
-export const googleMayFailHere = () => !proxied() && looksLikePhone() && isInstalledApp()
+/** True on phones, tablets and the installed app (never on a developer's own computer, where there is no proxy). */
+export function sameSiteHandlerWanted(phone: boolean = looksLikePhone(), installed: boolean = isInstalledApp(), hostname: string = location.hostname): boolean {
+  if (hostname === 'localhost' || hostname === '127.0.0.1') return false
+  return phone || installed
+}
+/** Redirect flow exactly where the popup does not work. */
+export const shouldRedirectForGoogle = () => sameSiteHandlerWanted()
 
 export function saveIntent(i: GoogleIntent) { try { sessionStorage.setItem(INTENT, JSON.stringify(i)) } catch { /* storage blocked: sign-in still starts, the result just cannot be finished here */ } }
 export function takeIntent(): GoogleIntent | null {

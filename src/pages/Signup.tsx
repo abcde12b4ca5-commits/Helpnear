@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth'
 import { friendlyError } from '../lib/errors'
 import { claimReferral } from '../lib/referrals'
 import { ErrorBox, Field, btn, input } from '../components/ui'
-import GoogleButton, { GoogleHint, OrDivider } from '../components/GoogleButton'
+import GoogleButton, { OrDivider } from '../components/GoogleButton'
 import { takeError } from '../lib/googleFlow'
 import type { Role } from '../lib/types'
 
@@ -68,7 +68,6 @@ export default function Signup() {
       <button className={`${btn} w-full`} disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button>
       <OrDivider />
       <GoogleButton label="Sign up with Google" busy={busy} onClick={google} />
-      <GoogleHint />
       <p className="text-sm text-mu">Already have an account? <Link to="/login" className="font-semibold text-tx underline">Sign in</Link></p>
     </form>
     </div>

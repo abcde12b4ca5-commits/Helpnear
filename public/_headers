@@ -51,6 +51,9 @@
 /invite
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/auth-check
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store
 /profile
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
@@ -75,11 +78,12 @@
 /icon-*
   Cache-Control: public, max-age=604800
 
+# Always requested with ?v=<fingerprint of the file>, so a change gets a new address and the old one can be kept for a year
 /install.js
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=31536000, immutable
 
 /install.css
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=31536000, immutable
 
 # The service worker and the offline page must always be re-checked, so a fix reaches every visitor quickly
 /firebase-messaging-sw.js

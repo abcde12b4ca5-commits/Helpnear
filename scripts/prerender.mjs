@@ -3,6 +3,7 @@
 // VITE_FIREBASE_PROJECT_ID is set, otherwise from the seed file. Set SITE_URL to your real domain.
 // Coverage is nationwide: one hub plus one page per service, plus a city guide page for each major city in src/shared/cities.json (real local content:
 // climate, seasonal jobs, local FAQ, nearby cities; no invented prices and no promise that a worker is available) and a /locations/ hub.
+import { createHash } from 'node:crypto'
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { categories as seedCats } from '../firebase/seed/data.mjs'
 import { DETAIL, SECTION_TITLES } from './service-guides.mjs'
@@ -101,6 +102,8 @@ async function loadData() {
 
 // Static pages share the site's editorial design tokens (kept in sync with src/index.css).
 // The logo is embedded in the page (about 3 KB), so it can never show as a broken picture if the image file fails to load.
+// Fingerprint of install.js + install.css (same formula as vite.config.ts), so both are cached for a year and refreshed only when they change.
+const INSTALL_VER = createHash('sha1').update(await readFile(new URL('../public/install.js', import.meta.url))).update(await readFile(new URL('../public/install.css', import.meta.url))).digest('hex').slice(0, 10)
 const LOGO_DATA = await readFile(new URL('../src/shared/logo-data.json', import.meta.url), 'utf8').then((t) => JSON.parse(t).mark).catch(() => '/img/logo-mark.png')
 const LOGO = `<img src="${LOGO_DATA}" alt="" width="40" height="40" decoding="async">`
 const [BRAND_HEAD, BRAND_TAIL] = BRAND.length > 4 && BRAND.startsWith('Help') ? [BRAND.slice(0, 4), BRAND.slice(4)] : [BRAND, '']
@@ -157,7 +160,7 @@ function page({ title, description, path, robots, body, jsonld, wide = false, ke
 <meta name="robots" content="${robots},max-image-preview:large,max-snippet:-1"><link rel="canonical" href="${url}">
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:type" content="website"><meta property="og:url" content="${url}"><meta property="og:site_name" content="${esc(BRAND)}"><meta property="og:image" content="${SITE}/img/og-logo.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${esc(BRAND)}: local help for your home"><meta property="og:locale" content="en_US"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(description)}"><meta name="twitter:image" content="${SITE}/img/handy.jpg"><meta name="theme-color" content="#1f4bff">
 ${FONT_PRELOAD}
-<meta name="color-scheme" content="light dark"><meta name="theme-color" content="#2a5eab"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="${esc(BRAND)}"><script src="/install.js" defer></script><script>try{var t=localStorage.getItem('hn-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){}</script>
+<meta name="color-scheme" content="light dark"><meta name="theme-color" content="#2a5eab"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="${esc(BRAND)}"><script src="/install.js?v=${INSTALL_VER}" defer></script><script>try{var t=localStorage.getItem('hn-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>${FONT_FACE}${css}</style>
 <script type="application/ld+json">${JSON.stringify(jsonld)}</script></head>
 <body><nav aria-label="Main"><div class="w"><a href="/" class="logo" aria-label="${esc(BRAND)} home"><i aria-hidden="true">${LOGO}</i>${esc(BRAND_HEAD)}<em>${esc(BRAND_TAIL)}</em></a><a class="l" href="/services/">Services</a><a class="l" href="/how-it-works">How it works</a><a class="l" href="/blog">Blog</a><a class="l" href="/login">Sign in</a><a class="cta y sm" href="/signup?role=worker">Join as a worker</a><button id=\"tg\" type=\"button\" aria-label=\"Switch between day and night mode\">◐</button></div></nav>
