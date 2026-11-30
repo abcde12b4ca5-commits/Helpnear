@@ -1,8 +1,7 @@
 import { upgradeWorkerCategories } from './categoryAliases'
-import { friendlyError } from './errors'
-import { OWN_RETURN_PATH, ownFlowWanted, readOwnReturn, saveError, startOwnGoogleFlow, type GoogleIntent } from './googleFlow'
+import { OwnReturnError, ownFlowWanted, readOwnReturn, startOwnGoogleFlow, type GoogleIntent } from './googleFlow'
 import { useNavigate } from 'react-router-dom'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   createUserWithEmailAndPassword,
   getAdditionalUserInfo,
@@ -35,6 +34,8 @@ interface AuthState {
   signUpWithGoogle: (args: { role: Role; displayName: string }) => Promise<Role>
   /** Google sign-in for existing accounts only. */
   signInWithGoogle: () => Promise<void>
+  /** The page Google returns to calls this with the address fragment; it signs in (and creates the profile for a sign-up) and navigates away on success. */
+  finishOwnGoogleReturn: (hash: string, step: (s: string) => void) => Promise<void>
   signOut: () => Promise<void>
   resendVerification: () => Promise<void>
   refresh: () => Promise<void>
@@ -162,24 +163,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       navigate('/', { replace: true })
     }
   }, [completeGoogleSignUp, completeGoogleSignIn, navigate])
-  const ownHandled = useRef(false)
-  useEffect(() => {
-    if (ownHandled.current || window.location.pathname !== OWN_RETURN_PATH) return
-    ownHandled.current = true
-    const r = readOwnReturn(window.location.hash)
-    const back = r.intent?.mode === 'signup' ? '/signup' : '/login'
-    void (async () => {
-      if (!r.ok) { saveError(r.message); navigate(back, { replace: true }); return }
-      try {
-        ensureAppCheck()
-        await finishGoogle(await signInWithCredential(auth, GoogleAuthProvider.credential(null, r.accessToken)), r.intent)
-      } catch (e) {
-        saveError(friendlyError(e))
-        navigate(back, { replace: true })
-      }
-    })()
-  }, [finishGoogle, navigate])
-
   const value = useMemo<AuthState>(() => ({
     user, profile, worker, loading, verified, isAdmin,
     async signUp({ email, password, displayName, role }) {
@@ -219,6 +202,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cred = await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver)
       await completeGoogleSignIn(cred)
     },
+    /** Called by the page Google returns to (/auth/google): checks the answer, signs in, creates the profile for a new sign-up and moves on. Reports each step. */
+    async finishOwnGoogleReturn(hash: string, step: (s: string) => void) {
+      step('Checking Google\u2019s answer…')
+      const r = readOwnReturn(hash)
+      if (!r.ok) throw new OwnReturnError(r.message, r.debug)
+      step('Signing you in…')
+      ensureAppCheck()
+      const cred = await signInWithCredential(auth, GoogleAuthProvider.credential(null, r.accessToken))
+      step(r.intent.mode === 'signup' ? 'Creating your profile…' : 'Almost done…')
+      await finishGoogle(cred, r.intent)
+    },
     async signOut() { await fbSignOut(auth) },
     async resendVerification() { if (auth.currentUser) await sendEmailVerification(auth.currentUser) },
     async refresh() {
@@ -227,7 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await auth.currentUser.getIdToken(true) // rules read email_verified from the token
       await load(auth.currentUser, true) // always fresh after an edit
     },
-  }), [user, profile, worker, loading, verified, isAdmin, load, completeGoogleSignUp, completeGoogleSignIn])
+  }), [user, profile, worker, loading, verified, isAdmin, load, completeGoogleSignUp, completeGoogleSignIn, finishGoogle])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -55,8 +55,18 @@ describe('the app\'s own Google sign-in', () => {
   it('accepts a return that matches the request, once', () => {
     const st = fakeStorage(); vi.stubGlobal('localStorage', st)
     st.setItem('hn-google-oauth', saved({ intent: { mode: 'signup', role: 'worker', displayName: 'Lee' } }))
-    expect(readOwnReturn(`#state=${STATE}&access_token=tok123&token_type=Bearer`)).toEqual({ ok: true, accessToken: 'tok123', intent: { mode: 'signup', role: 'worker', displayName: 'Lee' } })
+    expect(readOwnReturn(`#state=${STATE}&access_token=tok123&token_type=Bearer`)).toMatchObject({ ok: true, accessToken: 'tok123', intent: { mode: 'signup', role: 'worker', displayName: 'Lee' }, debug: { savedRequest: true, stateMatches: true, hasToken: true } })
     expect(readOwnReturn(`#state=${STATE}&access_token=tok123`).ok).toBe(false) // the saved request was used up
+  })
+  it('tells which step failed, without ever containing the token', () => {
+    const st = fakeStorage(); vi.stubGlobal('localStorage', st)
+    const r = readOwnReturn('#access_token=secret-token')
+    expect(r).toMatchObject({ ok: false, debug: { savedRequest: false, hasHash: true, hasToken: true } })
+    expect(JSON.stringify(r)).not.toContain('secret-token')
+    st.setItem('hn-google-oauth', saved())
+    expect(readOwnReturn('#state=wrong&access_token=x')).toMatchObject({ ok: false, debug: { savedRequest: true, stateMatches: false } })
+    st.setItem('hn-google-oauth', saved())
+    expect(readOwnReturn('')).toMatchObject({ ok: false, debug: { hasHash: false } })
   })
   it('refuses a wrong state, a cancelled sign-in, a missing token and an old request', () => {
     const st = fakeStorage(); vi.stubGlobal('localStorage', st)

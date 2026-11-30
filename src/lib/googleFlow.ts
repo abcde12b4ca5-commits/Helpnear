@@ -54,7 +54,12 @@ export function startOwnGoogleFlow(intent: GoogleIntent): Promise<never> {
   return new Promise<never>(() => undefined)
 }
 
-export type OwnReturn = { ok: true; accessToken: string; intent: GoogleIntent } | { ok: false; message: string; intent?: GoogleIntent }
+/** What the return page found, so a failure can be pinned down from a screenshot. Never contains the token itself. */
+export type OwnDebug = { savedRequest: boolean; hasHash: boolean; stateMatches: boolean; hasToken: boolean; googleError: string | null }
+export type OwnReturn = { ok: true; accessToken: string; intent: GoogleIntent; debug: OwnDebug } | { ok: false; message: string; intent?: GoogleIntent; debug: OwnDebug }
+export class OwnReturnError extends Error {
+  constructor(message: string, readonly debug: OwnDebug) { super(message); this.name = 'OwnReturnError' }
+}
 /** Reads what Google put in the address (after the #) and checks it belongs to the request this device started. The saved request is used once. */
 export function readOwnReturn(hash: string, now: number = Date.now()): OwnReturn {
   let saved: { state?: unknown; intent?: unknown; t?: unknown } | null = null
@@ -63,14 +68,13 @@ export function readOwnReturn(hash: string, now: number = Date.now()): OwnReturn
     localStorage.removeItem(OWN)
     saved = raw ? JSON.parse(raw) : null
   } catch { /* unreadable: treated as no saved request */ }
-  if (!saved || typeof saved.state !== 'string' || typeof saved.t !== 'number' || !validIntent(saved.intent) || now - saved.t > OWN_TTL_MS) {
-    return { ok: false, message: 'The sign-in took too long or was started somewhere else. Please try again.' }
-  }
-  const intent = saved.intent
   const p = new URLSearchParams(hash.replace(/^#/, ''))
-  if (p.get('state') !== saved.state) return { ok: false, intent, message: 'Google sign-in could not be verified. Please try again.' }
-  if (p.get('error')) return { ok: false, intent, message: p.get('error') === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in did not complete. Please try again.' }
-  const accessToken = p.get('access_token')
-  if (!accessToken) return { ok: false, intent, message: 'Google did not return a sign-in. Please try again.' }
-  return { ok: true, accessToken, intent }
+  const validSaved = !!saved && typeof saved.state === 'string' && typeof saved.t === 'number' && validIntent(saved.intent) && now - saved.t <= OWN_TTL_MS
+  const debug: OwnDebug = { savedRequest: validSaved, hasHash: hash.length > 1, stateMatches: validSaved && p.get('state') === saved!.state, hasToken: !!p.get('access_token'), googleError: p.get('error') }
+  if (!validSaved) return { ok: false, debug, message: 'The sign-in took too long or was started somewhere else. Please try again.' }
+  const intent = saved!.intent as GoogleIntent
+  if (!debug.stateMatches) return { ok: false, intent, debug, message: 'Google sign-in could not be verified. Please try again.' }
+  if (debug.googleError) return { ok: false, intent, debug, message: debug.googleError === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in did not complete. Please try again.' }
+  if (!debug.hasToken) return { ok: false, intent, debug, message: 'Google did not return a sign-in. Please try again.' }
+  return { ok: true, accessToken: p.get('access_token')!, intent, debug }
 }

@@ -1,3 +1,4 @@
+import './lib/translateSafety' // first: keeps the page alive when the browser translates it (see the file)
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
