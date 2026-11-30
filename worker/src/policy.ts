@@ -112,6 +112,21 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
       if (!req?.fields) continue
       const status = fsString(req.fields, 'status')
       const reason = `No agreed price within ${cfg.noResponseHours} hours`
+      // A job that was counted for the commission is taken back out of both people's counters in the same atomic commit (never below zero).
+      const billWrites: unknown[] = []
+      if (fsBool(d.fields, 'billCounted')) {
+        const cents = fsNum(d.fields, 'billCents')
+        const key = `x:${requestId}:${workerId}`
+        for (const [uid, side] of [[workerId, 'worker'], [fsString(d.fields, 'clientId'), 'client']] as const) {
+          const b = await getDoc(`billing/${uid}`)
+          if (!b?.fields) continue
+          const [nF, cF, kF] = side === 'worker' ? ['wCount', 'wCents', 'wKey'] : ['cCount', 'cCents', 'cKey']
+          const n = fsNum(b.fields, nF)
+          const c = fsNum(b.fields, cF)
+          billWrites.push({ update: { name: b.name, fields: { [nF]: int(n > 0 ? n - 1 : 0), [cF]: int(c - cents >= 0 ? c - cents : 0), [kF]: str(key) } },
+            updateMask: { fieldPaths: [nF, cF, kF] }, currentDocument: { updateTime: b.updateTime } })
+        }
+      }
       const res = await call(`${base}:commit`, {
         method: 'POST',
         body: JSON.stringify({ writes: [
@@ -119,6 +134,7 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
             updateMask: { fieldPaths: ['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'cancelWasLate'] }, currentDocument: { updateTime: d.updateTime } },
           { update: { name: req.name, fields: { claimsCount: int(Math.max(0, fsNum(req.fields, 'claimsCount') - 1)), status: str(status === 'filled' ? 'open' : status), lastWorkerId: str(workerId) } },
             updateMask: { fieldPaths: ['claimsCount', 'status', 'lastWorkerId'] }, currentDocument: { updateTime: req.updateTime } },
+          ...billWrites,
         ] }),
       })
       if (!res.ok) continue // someone changed the claim or request meanwhile: try again next run

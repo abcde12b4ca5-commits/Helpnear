@@ -1,6 +1,7 @@
 // Firestore rules tests. Run with:  npm run test:rules  (needs Java + Firebase emulator download access)
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
+import { afterAccept, afterCancel, billKey, firstBilling } from '../src/lib/billingMath'
 import {
   assertFails,
   assertSucceeds,
@@ -579,5 +580,149 @@ describe('invitations (invite program)', () => {
     await assertSucceeds(updateDoc(doc(admin, 'referrals/newbie'), reward))
     await assertFails(updateDoc(doc(admin, 'referrals/newbie'), { status: 'rejected', adminId: 'admin1' })) // already decided
     await assertFails(deleteDoc(doc(admin, 'referrals/newbie')))
+  })
+})
+
+// ---------------------------------------------------------------- commission counters (docs/commission.md)
+// NOTE: these need the Firestore emulator (npm run test:rules). They were written without being able to run the emulator, so run them before deploying the rules.
+describe('commission counters', () => {
+  const EVERY = 2
+  const setFees = (on: boolean) => env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, revealContactOnClaim: true, chatEnabled: false, disputeAfterReopens: 2, feesEnabled: on, billingWorkerEvery: EVERY, billingClientEvery: EVERY })
+  })
+  const setBilling = (uid: string, data: object) => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), `billing/${uid}`), data) })
+  const bdoc = (c: ReturnType<typeof ctx>, uid: string) => doc(c.firestore(), `billing/${uid}`)
+
+  /** A counted accept, written like the app does it. `skip` leaves out a write, `over` changes the claim. */
+  async function acceptCounted(uid: string, requestId = 'r1', opts: { skipWorker?: boolean; skipClient?: boolean; bumpBy?: number; over?: Record<string, unknown> } = {}) {
+    const c = ctx(uid)
+    const db = c.firestore()
+    return runTransaction(db, async (tx) => {
+      const ref = doc(db, `requests/${requestId}`)
+      const r = (await tx.get(ref)).data() as { claimsCount: number; workersNeeded: number }
+      const wSnap = await tx.get(bdoc(c, uid))
+      const cSnap = await tx.get(bdoc(c, 'client1'))
+      const key = billKey('a', requestId, uid)
+      const n = r.claimsCount + 1
+      tx.update(ref, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open' })
+      tx.set(doc(db, `requests/${requestId}/claims/${uid}`), {
+        workerId: uid, requestId, clientId: 'client1', categoryId: 'cleaning', categoryName: 'Cleaning', title: `Job ${requestId}`, workerName: 'W',
+        status: 'accepted', clientAgreed: false, quotedCents: 12000, note: 'Two hours of work', createdAt: serverTimestamp(), billCounted: true, billCents: 12000, ...opts.over,
+      })
+      const bump = opts.bumpBy ?? 0
+      if (!opts.skipWorker) {
+        if (wSnap.exists()) tx.update(bdoc(c, uid), { ...afterAccept(wSnap.data() as never, 'worker', 12000, key), wCount: (wSnap.data() as { wCount: number }).wCount + 1 + bump })
+        else tx.set(bdoc(c, uid), firstBilling('worker', 12000, key))
+      }
+      if (!opts.skipClient) {
+        if (cSnap.exists()) tx.update(bdoc(c, 'client1'), afterAccept(cSnap.data() as never, 'client', 12000, key))
+        else tx.set(bdoc(c, 'client1'), firstBilling('client', 12000, key))
+      }
+    })
+  }
+
+  async function cancelCounted(uid: string, requestId: string, workerId: string, opts: { skipClient?: boolean } = {}) {
+    const c = ctx(uid)
+    const db = c.firestore()
+    return runTransaction(db, async (tx) => {
+      const rref = doc(db, `requests/${requestId}`)
+      const r = (await tx.get(rref)).data() as { claimsCount: number; status: string }
+      const claim = (await tx.get(doc(db, `requests/${requestId}/claims/${workerId}`))).data() as { clientAgreed: boolean; billCents: number }
+      const wSnap = await tx.get(bdoc(c, workerId))
+      const cSnap = await tx.get(bdoc(c, 'client1'))
+      const key = billKey('x', requestId, workerId)
+      tx.update(doc(db, `requests/${requestId}/claims/${workerId}`), { status: 'cancelled', cancelledBy: uid === workerId ? 'worker' : 'client', cancelReason: 'Plans changed', cancelledAt: serverTimestamp(), cancelWasLate: claim.clientAgreed === true })
+      tx.update(rref, { claimsCount: r.claimsCount - 1, status: r.status === 'filled' ? 'open' : r.status, lastWorkerId: workerId })
+      tx.update(bdoc(c, workerId), afterCancel(wSnap.data() as never, 'worker', claim.billCents, key))
+      if (!opts.skipClient) tx.update(bdoc(c, 'client1'), afterCancel(cSnap.data() as never, 'client', claim.billCents, key))
+    })
+  }
+
+  it('counts an accepted job for the worker and for the client', async () => {
+    await setFees(true)
+    await assertSucceeds(acceptCounted('w1'))
+    const w = await readDoc('billing/w1')
+    const cl = await readDoc('billing/client1')
+    if (w?.wCount !== 1 || w?.wCents !== 12000) throw new Error(`worker counter wrong: ${JSON.stringify(w)}`)
+    if (cl?.cCount !== 1 || cl?.cCents !== 12000) throw new Error(`client counter wrong: ${JSON.stringify(cl)}`)
+  })
+
+  it('a second job adds to the existing counters', async () => {
+    await setFees(true)
+    await assertSucceeds(acceptCounted('w1', 'r1'))
+    await assertSucceeds(acceptCounted('w2', 'r1'))
+    const cl = await readDoc('billing/client1')
+    if (cl?.cCount !== 2) throw new Error(`client counter wrong: ${JSON.stringify(cl)}`)
+  })
+
+  it('with commissions on, an accept that is not counted is refused', async () => {
+    await setFees(true)
+    await assertFails(accept('w1', 'r1'))
+  })
+
+  it('with commissions off, a counted accept is refused (the claim must say the truth) and a plain accept still works', async () => {
+    await setFees(false)
+    await assertFails(acceptCounted('w1'))
+    await assertSucceeds(accept('w1', 'r1'))
+  })
+
+  it('refuses a counted accept that skips the worker or the client counter, or adds the wrong amount', async () => {
+    await setFees(true)
+    await assertFails(acceptCounted('w1', 'r1', { skipWorker: true }))
+    await assertFails(acceptCounted('w1', 'r1', { skipClient: true }))
+    await setBilling('w1', { ...firstBilling('worker', 12000, billKey('a', 'old', 'w1')) })
+    await assertFails(acceptCounted('w1', 'r1', { bumpBy: 1 })) // +2 instead of +1
+    await assertFails(acceptCounted('w1', 'r1', { over: { billCents: 1 } })) // the amount must be the quoted price
+  })
+
+  it('pauses a worker who reached the number: no new accepts until the counter drops', async () => {
+    await setFees(true)
+    await setBilling('w1', { ...firstBilling('worker', 24000, billKey('a', 'old', 'w1')), wCount: EVERY })
+    await assertFails(acceptCounted('w1', 'r1'))
+    await setBilling('w1', { ...firstBilling('worker', 12000, billKey('a', 'old', 'w1')), wCount: EVERY - 1 })
+    await assertSucceeds(acceptCounted('w1', 'r1'))
+  })
+
+  it('pauses a client who reached the number: no new requests', async () => {
+    await setFees(true)
+    await setBilling('client1', { ...firstBilling('client', 24000, billKey('a', 'old', 'w1')), cCount: EVERY })
+    await assertFails(post('client1'))
+    await setBilling('client1', { ...firstBilling('client', 12000, billKey('a', 'old', 'w1')), cCount: EVERY - 1 })
+    await assertSucceeds(post('client1'))
+  })
+
+  it('commission off: nobody is paused even with high counters', async () => {
+    await setFees(false)
+    await setBilling('client1', { ...firstBilling('client', 24000, billKey('a', 'old', 'w1')), cCount: 99 })
+    await assertSucceeds(post('client1'))
+  })
+
+  it('a counted job that is cancelled leaves both counters, and the cancel must take it out', async () => {
+    await setFees(true)
+    await assertSucceeds(acceptCounted('w1', 'r1'))
+    await assertFails(cancelCounted('w1', 'r1', 'w1', { skipClient: true })) // the client counter must drop too
+    await assertSucceeds(cancelCounted('w1', 'r1', 'w1'))
+    const w = await readDoc('billing/w1')
+    const cl = await readDoc('billing/client1')
+    if (w?.wCount !== 0 || w?.wCents !== 0 || cl?.cCount !== 0 || cl?.cCents !== 0) throw new Error(`counters not cleared: ${JSON.stringify([w, cl])}`)
+  })
+
+  it('a client can cancel too, and a counter never goes below zero', async () => {
+    await setFees(true)
+    await assertSucceeds(acceptCounted('w1', 'r1'))
+    await setBilling('w1', { ...firstBilling('worker', 0, billKey('a', 'x', 'w1')), wCount: 0 }) // as if the commission was paid in between
+    await assertSucceeds(cancelCounted('client1', 'r1', 'w1'))
+    const w = await readDoc('billing/w1')
+    if (w?.wCount !== 0) throw new Error(`worker counter went below zero: ${JSON.stringify(w)}`)
+  })
+
+  it('nobody can edit counters by hand, and others cannot read them', async () => {
+    await setFees(true)
+    await setBilling('w1', firstBilling('worker', 12000, billKey('a', 'old', 'w1')))
+    await assertFails(updateDoc(bdoc(ctx('w1'), 'w1'), { wCount: 0, wCents: 0, wKey: 'x' }))
+    await assertFails(setDoc(bdoc(ctx('w2'), 'w2'), { wCount: 0, wCents: 0, wKey: '', cCount: 0, cCents: 0, cKey: '' }))
+    await assertSucceeds(getDoc(bdoc(ctx('w1'), 'w1')))
+    await assertFails(getDoc(bdoc(ctx('w2'), 'w1')))
+    await assertSucceeds(updateDoc(bdoc(ctx('admin1'), 'w1'), { wCount: 0, wCents: 0 }))
   })
 })

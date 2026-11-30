@@ -54,7 +54,7 @@ export default function Home() {
     window.addEventListener('scroll', onScroll, { passive: true })
 
     const reveal = new IntersectionObserver((entries) => {
-      entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target) } })
+      entries.forEach((e) => { if (e.isIntersecting || e.boundingClientRect.bottom <= 0) { e.target.classList.add('in'); reveal.unobserve(e.target) } }) // also reveal what is already above the screen (e.g. after the back button restores a scrolled page)
     }, { threshold: 0.15 })
     el.querySelectorAll('.hn-rv').forEach((n) => reveal.observe(n))
 

@@ -77,6 +77,33 @@ describe('fair-use rules (scheduled)', () => {
     expect(calls.length).toBeGreaterThan(0)
   })
 
+  it('releasing a counted job takes it out of both commission counters in the same commit', async () => {
+    const i = (n: number) => ({ integerValue: String(n) })
+    const stale = claim('R1', 'W1', { status: s('accepted'), clientAgreed: b(false), createdAt: t(NOW - 50 * 3_600_000), billCounted: b(true), billCents: i(12000) })
+    const bdoc = (uid: string, f: Record<string, unknown>) => ({ name: `${D}/billing/${uid}`, updateTime: '2026-11-09T00:00:01Z', fields: f })
+    const calls = fakeFirestore({
+      queries: { 'claims:accepted': [stale] },
+      docs: {
+        'requests/R1': { name: `${D}/requests/R1`, updateTime: '2026-11-09T00:00:00.9Z', fields: { claimsCount: i(1), status: s('filled') } },
+        'billing/W1': bdoc('W1', { wCount: i(3), wCents: i(36000), wKey: s('a:R1:W1'), cCount: i(0), cCents: i(0), cKey: s('') }),
+        'billing/c1': bdoc('c1', { wCount: i(0), wCents: i(0), wKey: s(''), cCount: i(0), cCents: i(0), cKey: s('a:R1:W1') }), // already at zero: stays at zero
+      },
+    })
+    expect((await runPolicy(env(), NOW)).released).toBe(1)
+    const commit = calls.find((c) => c.url.endsWith(':commit'))!
+    expect(commit.body.writes).toHaveLength(4) // claim, request, worker counters, client counters
+    const w = commit.body.writes[2].update
+    expect(w.name).toContain('/billing/W1')
+    expect(w.fields.wCount.integerValue).toBe('2')
+    expect(w.fields.wCents.integerValue).toBe('24000')
+    expect(w.fields.wKey.stringValue).toBe('x:R1:W1')
+    expect(commit.body.writes[2].currentDocument.updateTime).toBe('2026-11-09T00:00:01Z') // guarded like the other writes
+    const c = commit.body.writes[3].update
+    expect(c.name).toContain('/billing/c1')
+    expect(c.fields.cCount.integerValue).toBe('0') // never below zero
+    expect(c.fields.cCents.integerValue).toBe('0')
+  })
+
   it('releases a worker with no agreed price in time, frees the slot and records a strike', async () => {
     const stale = claim('R1', 'W1', { status: s('accepted'), clientAgreed: b(false), createdAt: t(NOW - 50 * 3_600_000) })
     const agreed = claim('R2', 'W2', { status: s('accepted'), clientAgreed: b(true), createdAt: t(NOW - 50 * 3_600_000) })

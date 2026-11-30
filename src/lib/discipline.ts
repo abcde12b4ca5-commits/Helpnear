@@ -2,6 +2,7 @@ import { Timestamp, collection, collectionGroup, doc, getDoc, getDocs, limit, or
 import { auth, db, WORKER_URL } from './firebase'
 import { adminWrite, setUserSuspended } from './admin'
 import { getAppConfig } from './catalog'
+import { afterCancel, billKey, billingRef, getBilling, type BillingDoc } from './billing'
 import type { ClaimDoc, RequestDoc, Role, StrikeDoc, StrikeType } from './types'
 
 /** Admin-side fair-use tools. Every change is written together with an audit-log entry (see adminWrite). */
@@ -76,10 +77,19 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
   const claimRef = doc(db, `requests/${c.requestId}/claims/${c.workerId}`)
   const note = opts.note.slice(0, 300)
   let req: RequestDoc | null = null
+  let wb: BillingDoc | null = null
+  let cb: BillingDoc | null = null
+  let counted = false
+  let billCents = 0
   if (outcome === 'cancel') {
-    const snap = await getDoc(doc(db, `requests/${c.requestId}`))
+    const [snap, claimSnap] = await Promise.all([getDoc(doc(db, `requests/${c.requestId}`)), getDoc(claimRef)])
     if (!snap.exists()) throw new Error('The request no longer exists.')
     req = snap.data() as RequestDoc
+    // a cancelled job that was counted for the commission is taken back out of both counters
+    const fresh = claimSnap.exists() ? (claimSnap.data() as ClaimDoc) : null
+    counted = fresh?.billCounted === true
+    billCents = fresh?.billCents ?? 0
+    if (counted) { [wb, cb] = await Promise.all([getBilling(c.workerId), getBilling(c.clientId)]) }
   }
   await adminWrite(adminId, `dispute-${outcome}`, `requests/${c.requestId}/claims/${c.workerId}`, (b) => {
     if (outcome === 'confirm') b.update(claimRef, { status: 'confirmed', finalCents: opts.finalCents ?? c.finalCents ?? c.quotedCents, confirmedAt: serverTimestamp(), resolution: note })
@@ -87,6 +97,11 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
     else if (req) {
       b.update(claimRef, { status: 'cancelled', cancelledBy: 'admin', cancelReason: note.length >= 3 ? note : 'Cancelled by an admin', cancelledAt: serverTimestamp(), resolution: note })
       b.update(doc(db, `requests/${c.requestId}`), { claimsCount: Math.max(0, req.claimsCount - 1), status: req.status === 'filled' ? 'open' : req.status, lastWorkerId: c.workerId })
+      if (counted) {
+        const cents = billCents
+        if (wb) b.update(billingRef(c.workerId), afterCancel(wb, 'worker', cents, billKey('x', c.requestId, c.workerId)))
+        if (cb) b.update(billingRef(c.clientId), afterCancel(cb, 'client', cents, billKey('x', c.requestId, c.workerId)))
+      }
     }
     if (opts.strikeTo) {
       const userId = opts.strikeTo === 'worker' ? c.workerId : c.clientId

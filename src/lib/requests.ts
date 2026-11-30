@@ -23,6 +23,8 @@ import {
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { getAppConfig } from './catalog'
+import { clearCache } from './cache'
+import { BillingPausedError, getBilling, isPaused, readBilling, writeAccept, writeCancel } from './billing'
 import { haversineMiles, placeKey } from './geo'
 import { sendNotification } from './notifications'
 import { notifyEvent, notifyNewRequest } from './push'
@@ -71,6 +73,8 @@ export async function getPostCooldownSeconds(clientId: string): Promise<number> 
 /** Posts all positions together (one request doc each, ids `${groupId}-${index}`). Returns the request ids. */
 export async function createRequests(input: NewRequestInput): Promise<string[]> {
   const config = await getAppConfig()
+  // Commission: a client who reached the admin's number of accepted jobs must pay first. The rules enforce this too; this gives a clear message.
+  if (config.feesEnabled && isPaused(config, await getBilling(input.clientId), 'client')) throw new BillingPausedError('client')
   const hours = Math.min(config.requestExpiryHours, 160) // stays under the 7-day rules cap even with clock skew
   const groupId = doc(collection(db, 'requests')).id // 20 letters and digits
   const { contact, positions, ...shared } = input
@@ -175,25 +179,48 @@ export async function declineRequest(workerId: string, current: string[], reques
 
 const claimRef = (requestId: string, workerId: string) => doc(db, `requests/${requestId}/claims/${workerId}`)
 
-/** Worker accepts a request with a price and a short scope note. Takes one of the client's open worker slots. */
+/** Worker accepts a request with a price and a short scope note. Takes one of the client's open worker slots.
+ *  With commissions on, the same transaction counts the job for the worker and for the client; a worker who reached the admin's number is paused. */
 export async function acceptRequest(args: { requestId: string; workerId: string; workerName: string; quotedCents: number; note: string }): Promise<void> {
   const { requestId, workerId, workerName, quotedCents, note } = args
   let r!: RequestDoc
-  await runTransaction(db, async (tx) => {
-    const reqRef = doc(db, `requests/${requestId}`)
-    const [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(requestId, workerId))])
-    if (!reqSnap.exists()) throw new Error('This request no longer exists.')
-    r = reqSnap.data() as RequestDoc
-    if (cSnap.exists()) throw new Error('You already responded to this request.')
-    if (r.status !== 'open' || r.expiresAt.toMillis() <= Date.now()) throw new Error('This request is no longer open.')
-    if (r.claimsCount >= r.workersNeeded) throw new Error('This request already has all the workers it needs.')
-    const n = r.claimsCount + 1
-    tx.update(reqRef, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open' })
-    tx.set(claimRef(requestId, workerId), {
-      workerId, requestId, clientId: r.clientId, categoryId: r.categoryId, categoryName: r.categoryName, title: r.title, workerName,
-      status: 'accepted', clientAgreed: false, quotedCents, note, createdAt: serverTimestamp(),
+  const attempt = async (counting: boolean, config: Awaited<ReturnType<typeof getAppConfig>>): Promise<void> => {
+    await runTransaction(db, async (tx) => {
+      const reqRef = doc(db, `requests/${requestId}`)
+      const [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(requestId, workerId))])
+      if (!reqSnap.exists()) throw new Error('This request no longer exists.')
+      r = reqSnap.data() as RequestDoc
+      if (cSnap.exists()) throw new Error('You already responded to this request.')
+      if (r.status !== 'open' || r.expiresAt.toMillis() <= Date.now()) throw new Error('This request is no longer open.')
+      if (r.claimsCount >= r.workersNeeded) throw new Error('This request already has all the workers it needs.')
+      // all reads first (a transaction cannot read after it wrote)
+      const [wb, cb] = counting ? await Promise.all([readBilling(tx, workerId), readBilling(tx, r.clientId)]) : [null, null]
+      if (counting && isPaused(config, wb?.data, 'worker')) throw new BillingPausedError('worker')
+      const n = r.claimsCount + 1
+      tx.update(reqRef, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open' })
+      tx.set(claimRef(requestId, workerId), {
+        workerId, requestId, clientId: r.clientId, categoryId: r.categoryId, categoryName: r.categoryName, title: r.title, workerName,
+        status: 'accepted', clientAgreed: false, quotedCents, note, createdAt: serverTimestamp(),
+        ...(counting ? { billCounted: true, billCents: quotedCents } : {}),
+      })
+      if (counting && wb && cb) {
+        writeAccept(tx, workerId, 'worker', wb, quotedCents, requestId, workerId)
+        writeAccept(tx, r.clientId, 'client', cb, quotedCents, requestId, workerId)
+      }
     })
-  })
+  }
+  const config = await getAppConfig()
+  try {
+    await attempt(config.feesEnabled === true, config)
+  } catch (e) {
+    // The admin may have switched commissions on or off since this browser cached the settings: refresh them once and try again.
+    if (e instanceof Error && (e as { code?: string }).code === 'permission-denied') {
+      clearCache('config')
+      const fresh = await getAppConfig()
+      if (fresh.feesEnabled !== config.feesEnabled) await attempt(fresh.feesEnabled === true, fresh)
+      else throw e
+    } else throw e
+  }
   await sendNotification({ toId: r.clientId, fromId: workerId, workerId, requestId, type: 'claim', message: `${workerName} accepted your request: ${r.title}` })
   void notifyEvent('accepted', requestId)
 }
@@ -255,7 +282,8 @@ export async function openDispute(c: ClaimDoc, by: 'worker' | 'client', reason: 
   })
 }
 
-/** Either side cancels before the job is marked done. Frees the worker slot so another worker can accept. */
+/** Either side cancels before the job is marked done. Frees the worker slot so another worker can accept.
+ *  A counted job is taken back out of both people's commission counters in the same transaction. */
 export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: string): Promise<void> {
   await runTransaction(db, async (tx) => {
     const reqRef = doc(db, `requests/${c.requestId}`)
@@ -264,9 +292,16 @@ export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: 
     const cur = cSnap.data() as ClaimDoc
     if (cur.status !== 'accepted') throw new Error('This job can no longer be cancelled.')
     const r = reqSnap.data() as RequestDoc
+    const counted = cur.billCounted === true
+    const [wb, cb] = counted ? await Promise.all([readBilling(tx, cur.workerId), readBilling(tx, cur.clientId)]) : [null, null]
     // cancelWasLate: the client had already agreed, so this cancellation counts as a strike (applied by the scheduled worker)
     tx.update(claimRef(c.requestId, c.workerId), { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: cur.clientAgreed === true })
     tx.update(reqRef, { claimsCount: Math.max(0, r.claimsCount - 1), status: r.status === 'filled' ? 'open' : r.status, lastWorkerId: c.workerId })
+    if (counted && wb && cb) {
+      const cents = cur.billCents ?? 0
+      writeCancel(tx, cur.workerId, 'worker', wb, cents, c.requestId, c.workerId)
+      writeCancel(tx, cur.clientId, 'client', cb, cents, c.requestId, c.workerId)
+    }
   })
   const toWorker = by === 'client'
   await sendNotification({

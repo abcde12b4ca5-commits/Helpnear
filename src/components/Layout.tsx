@@ -3,7 +3,7 @@ import ThemeToggle from './ThemeToggle'
 import InstallButton from './InstallButton'
 import { InviteLink } from './InviteCard'
 import { splitBrand } from '../lib/brandName'
-import { useScrollFx } from '../lib/useScrollFx'
+import { useScrollFx, useScrollToTop } from '../lib/useScrollFx'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { brand } from '../config/brand'
@@ -66,6 +66,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const link = ({ isActive }: { isActive: boolean }) => `hn-link${isActive ? ' active' : ''}`
   const mobileLink = ({ isActive }: { isActive: boolean }) => `block rounded-xl px-3 py-2 text-base font-semibold ${isActive ? 'bg-ye text-ink' : 'text-tx hover:bg-sf'}`
   const solid = scrolled || !isHome || menuOpen
+  useScrollToTop()
   useScrollFx(pathname)
 
   const links = (cls: typeof link) => (<>
