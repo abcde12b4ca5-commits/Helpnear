@@ -232,11 +232,11 @@ service cloud.firestore {
         && !get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.get('disabledStates', []).hasAny([request.resource.data.state])
         && getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.lastPostAt == request.time
         && existsAfter(/databases/$(database)/documents/requests/$(requestId)/private/contact)
-        // commission: a client who reached the admin's number of accepted jobs must pay before posting again (counters: billing/{uid})
+        // plans: a client who used the free jobs and every plan bought must buy one before posting again (counters: billing/{uid})
         && !(get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false) == true
              && exists(/databases/$(database)/documents/billing/$(request.auth.uid))
              && get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cCount
-                >= get(/databases/$(database)/documents/config/app).data.get('billingClientEvery', 10));
+                >= get(/databases/$(database)/documents/config/app).data.get('freeJobsClient', 10) + get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cBought);
 
       // owner may stop taking new workers (accepted workers can still finish)
       allow update: if signedIn() && resource.data.clientId == uid()
@@ -303,12 +303,11 @@ service cloud.firestore {
         // accept: price + scope note, one claim per worker per request
         allow create: if verified() && uid() == workerId
           && request.resource.data.keys().hasAll(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted', 'billCents'])
-          // commission: while commissions are on, every accepted job is counted for the worker and the client in this same transaction (see match /billing)
+          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted'])
+          // plans: while plans are on, every accepted job is counted for the worker and the client in this same transaction (see match /billing)
           && request.resource.data.get('billCounted', false) == get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false)
           && (request.resource.data.get('billCounted', false) != true || (
-                request.resource.data.billCents == request.resource.data.quotedCents
-                && getAfter(/databases/$(database)/documents/billing/$(workerId)).data.wKey == 'a:' + requestId + ':' + workerId
+                getAfter(/databases/$(database)/documents/billing/$(workerId)).data.wKey == 'a:' + requestId + ':' + workerId
                 && getAfter(/databases/$(database)/documents/billing/$(request.resource.data.clientId)).data.cKey == 'a:' + requestId + ':' + workerId))
           && request.resource.data.workerId == workerId
           && request.resource.data.requestId == requestId
@@ -403,7 +402,7 @@ service cloud.firestore {
           && str(request.resource.data.cancelReason, 3, 200)
           && request.resource.data.cancelledAt == request.time
           && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1
-          // a counted job leaves both commission counters in the same transaction
+          // a counted job leaves both counters in the same transaction
           && (resource.data.get('billCounted', false) != true || (
                 getAfter(/databases/$(database)/documents/billing/$(resource.data.workerId)).data.wKey == 'x:' + requestId + ':' + resource.data.workerId
                 && getAfter(/databases/$(database)/documents/billing/$(resource.data.clientId)).data.cKey == 'x:' + requestId + ':' + resource.data.workerId));
@@ -441,9 +440,17 @@ service cloud.firestore {
     }
 
     // ---------- strikes (fair-use ledger). Written by admins here, and by the scheduled edge worker (service account) ----------
-    // ---------- commission counters (docs/commission.md) ----------
-    // billing/{userId}: wCount/wCents = jobs accepted as a worker, cCount/cCents = jobs accepted on the person's requests (as a client).
-    // The client side can only be written together with a real claim, so nobody can inflate or skip a counter. The edge worker (payments) and admins write without these checks.
+    // ---------- plan invoices: created and paid by the edge worker only (service account); people read their own, admins read all ----------
+    match /invoices/{invoiceId} {
+      allow get: if signedIn() && (resource.data.userId == uid() || isAdmin());
+      allow list: if signedIn() && (isAdmin() || resource.data.userId == uid());
+      allow write: if false;
+    }
+
+    // ---------- plan counters (docs/commission.md) ----------
+    // billing/{userId}: wCount/wBought = jobs counted / jobs bought as a worker; cCount/cBought = the same as a client (jobs accepted on the person's requests).
+    // The limit is the free allowance (config/app) + Bought. Count can only change together with a real claim, so nobody can inflate or skip it;
+    // Bought changes only through the edge worker (payments) and admins, which write without these checks.
     match /billing/{userId} {
       function claimAt(rid, wid) { return /databases/$(database)/documents/requests/$(rid)/claims/$(wid); }
       function cfg() { return get(/databases/$(database)/documents/config/app).data; }
@@ -467,49 +474,48 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow write: if isAdmin();
 
-      // worker side, own counters: +1 on accept, but only while below the admin's number (the pause)
+      // worker side, own counters: +1 on accept, but only while below the limit (the pause)
       allow create: if verified() && uid() == userId
-        && allKeys(['wCount', 'wCents', 'wKey', 'cCount', 'cCents', 'cKey'])
-        && request.resource.data.wCount == 1 && request.resource.data.cCount == 0 && request.resource.data.cCents == 0 && request.resource.data.cKey == ''
-        && isAccept(request.resource.data.wKey.split(':'))
-        && request.resource.data.wCents == getAfter(claimAt(request.resource.data.wKey.split(':')[1], uid())).data.billCents;
+        && allKeys(['wCount', 'wBought', 'wKey', 'cCount', 'cBought', 'cKey'])
+        && request.resource.data.wCount == 1 && request.resource.data.wBought == 0 && request.resource.data.cCount == 0 && request.resource.data.cBought == 0 && request.resource.data.cKey == ''
+        && cfg().get('freeJobsWorker', 10) >= 1
+        && isAccept(request.resource.data.wKey.split(':'));
       allow update: if verified() && uid() == userId
-        && changed().hasOnly(['wCount', 'wCents', 'wKey'])
+        && changed().hasOnly(['wCount', 'wKey'])
         && isAccept(request.resource.data.wKey.split(':'))
-        && resource.data.wCount < cfg().get('billingWorkerEvery', 10)
-        && request.resource.data.wCount == resource.data.wCount + 1
-        && request.resource.data.wCents == resource.data.wCents + getAfter(claimAt(request.resource.data.wKey.split(':')[1], uid())).data.billCents;
+        && resource.data.wCount < cfg().get('freeJobsWorker', 10) + resource.data.wBought
+        && request.resource.data.wCount == resource.data.wCount + 1;
 
       // client side, written by the worker who accepts: +1 (no pause here: the client's open requests may still be accepted)
       allow create: if verified() && uid() != userId
-        && allKeys(['wCount', 'wCents', 'wKey', 'cCount', 'cCents', 'cKey'])
-        && request.resource.data.cCount == 1 && request.resource.data.wCount == 0 && request.resource.data.wCents == 0 && request.resource.data.wKey == ''
+        && allKeys(['wCount', 'wBought', 'wKey', 'cCount', 'cBought', 'cKey'])
+        && request.resource.data.cCount == 1 && request.resource.data.cBought == 0 && request.resource.data.wCount == 0 && request.resource.data.wBought == 0 && request.resource.data.wKey == ''
         && isAccept(request.resource.data.cKey.split(':'))
-        && getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.clientId == userId
-        && request.resource.data.cCents == getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.billCents;
+        && getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.clientId == userId;
       allow update: if verified() && uid() != userId
-        && changed().hasOnly(['cCount', 'cCents', 'cKey'])
+        && changed().hasOnly(['cCount', 'cKey'])
         && isAccept(request.resource.data.cKey.split(':'))
         && getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.clientId == userId
-        && request.resource.data.cCount == resource.data.cCount + 1
-        && request.resource.data.cCents == resource.data.cCents + getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.billCents;
+        && request.resource.data.cCount == resource.data.cCount + 1;
 
       // a cancelled job leaves the counters (never below zero)
       allow update: if verified()
-        && changed().hasOnly(['wCount', 'wCents', 'wKey'])
+        && changed().hasOnly(['wCount', 'wKey'])
         && isCancel(request.resource.data.wKey.split(':'))
         && request.resource.data.wKey.split(':')[2] == userId
-        && request.resource.data.wCount == (resource.data.wCount > 0 ? resource.data.wCount - 1 : 0)
-        && request.resource.data.wCents == (resource.data.wCents - get(claimAt(request.resource.data.wKey.split(':')[1], userId)).data.billCents >= 0
-             ? resource.data.wCents - get(claimAt(request.resource.data.wKey.split(':')[1], userId)).data.billCents : 0);
+        && request.resource.data.wCount == (resource.data.wCount > 0 ? resource.data.wCount - 1 : 0);
       allow update: if verified()
-        && changed().hasOnly(['cCount', 'cCents', 'cKey'])
+        && changed().hasOnly(['cCount', 'cKey'])
         && isCancel(request.resource.data.cKey.split(':'))
         && get(claimAt(request.resource.data.cKey.split(':')[1], request.resource.data.cKey.split(':')[2])).data.clientId == userId
-        && request.resource.data.cCount == (resource.data.cCount > 0 ? resource.data.cCount - 1 : 0)
-        && request.resource.data.cCents == (resource.data.cCents - get(claimAt(request.resource.data.cKey.split(':')[1], request.resource.data.cKey.split(':')[2])).data.billCents >= 0
-             ? resource.data.cCents - get(claimAt(request.resource.data.cKey.split(':')[1], request.resource.data.cKey.split(':')[2])).data.billCents : 0);
+        && request.resource.data.cCount == (resource.data.cCount > 0 ? resource.data.cCount - 1 : 0);
       allow delete: if false;
+    }
+
+    // ---------- plans an admin sells: everyone signed in reads them (the price shown is the price the edge worker charges), admins manage them ----------
+    match /packages/{packageId} {
+      allow get, list: if signedIn();
+      allow write: if isAdmin();
     }
 
     match /strikes/{strikeId} {

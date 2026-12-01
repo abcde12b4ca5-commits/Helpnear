@@ -16,8 +16,8 @@ export async function getBilling(uid: string): Promise<BillingDoc | null> {
 export class BillingPausedError extends Error {
   constructor(public side: Side) {
     super(side === 'worker'
-      ? 'Your account is paused until you pay your commission. Open "My commission" to pay, and you can accept requests again right away.'
-      : 'You cannot post new requests until you pay your commission. Open "My commission" to pay, and you can post again right away.')
+      ? 'You have used all your jobs. Choose a plan in "Plans" and you can accept requests again right away.'
+      : 'You have used all your jobs. Choose a plan in "Plans" and you can post requests again right away.')
     this.name = 'BillingPausedError'
   }
 }
@@ -29,14 +29,14 @@ export const readBilling = async (tx: Transaction, uid: string): Promise<Existin
 }
 
 /** Inside a transaction: count one accepted job for a person (creates their counters the first time). Reads must already be done. */
-export function writeAccept(tx: Transaction, uid: string, side: Side, cur: Existing, cents: number, requestId: string, workerId: string): void {
+export function writeAccept(tx: Transaction, uid: string, side: Side, cur: Existing, requestId: string, workerId: string): void {
   const key = billKey('a', requestId, workerId)
-  if (cur.exists) tx.update(billingRef(uid), afterAccept(cur.data, side, cents, key))
-  else tx.set(billingRef(uid), firstBilling(side, cents, key))
+  if (cur.exists) tx.update(billingRef(uid), afterAccept(cur.data, side, key))
+  else tx.set(billingRef(uid), firstBilling(side, key))
 }
 
 /** Inside a transaction: take one counted job back out after a cancellation. */
-export function writeCancel(tx: Transaction, uid: string, side: Side, cur: Existing, cents: number, requestId: string, workerId: string): void {
+export function writeCancel(tx: Transaction, uid: string, side: Side, cur: Existing, requestId: string, workerId: string): void {
   if (!cur.exists) return
-  tx.update(billingRef(uid), afterCancel(cur.data, side, cents, billKey('x', requestId, workerId)))
+  tx.update(billingRef(uid), afterCancel(cur.data, side, billKey('x', requestId, workerId)))
 }

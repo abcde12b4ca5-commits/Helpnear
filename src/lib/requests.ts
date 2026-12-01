@@ -27,7 +27,7 @@ import { clearCache } from './cache'
 import { BillingPausedError, getBilling, isPaused, readBilling, writeAccept, writeCancel } from './billing'
 import { haversineMiles, placeKey } from './geo'
 import { sendNotification } from './notifications'
-import { notifyEvent, notifyNewRequest } from './push'
+import { notifyAdmin, notifyEvent, notifyNewRequest } from './push'
 import type { ClaimDoc, ClaimStatus, ContactDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
 
 export const PAGE_SIZE = 20
@@ -73,7 +73,7 @@ export async function getPostCooldownSeconds(clientId: string): Promise<number> 
 /** Posts all positions together (one request doc each, ids `${groupId}-${index}`). Returns the request ids. */
 export async function createRequests(input: NewRequestInput): Promise<string[]> {
   const config = await getAppConfig()
-  // Commission: a client who reached the admin's number of accepted jobs must pay first. The rules enforce this too; this gives a clear message.
+  // Plans: a client who used up the free jobs and every plan must buy one first. The rules enforce this too; this gives a clear message.
   if (config.feesEnabled && isPaused(config, await getBilling(input.clientId), 'client')) throw new BillingPausedError('client')
   const hours = Math.min(config.requestExpiryHours, 160) // stays under the 7-day rules cap even with clock skew
   const groupId = doc(collection(db, 'requests')).id // 20 letters and digits
@@ -201,11 +201,11 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
       tx.set(claimRef(requestId, workerId), {
         workerId, requestId, clientId: r.clientId, categoryId: r.categoryId, categoryName: r.categoryName, title: r.title, workerName,
         status: 'accepted', clientAgreed: false, quotedCents, note, createdAt: serverTimestamp(),
-        ...(counting ? { billCounted: true, billCents: quotedCents } : {}),
+        ...(counting ? { billCounted: true } : {}),
       })
       if (counting && wb && cb) {
-        writeAccept(tx, workerId, 'worker', wb, quotedCents, requestId, workerId)
-        writeAccept(tx, r.clientId, 'client', cb, quotedCents, requestId, workerId)
+        writeAccept(tx, workerId, 'worker', wb, requestId, workerId)
+        writeAccept(tx, r.clientId, 'client', cb, requestId, workerId)
       }
     })
   }
@@ -269,12 +269,14 @@ export async function reopenClaim(c: ClaimDoc): Promise<'reopened' | 'disputed'>
     message: dispute ? `This job is now under admin review: ${c.title}.` : `The client says the work is not finished: ${c.title}.`,
   })
   void notifyEvent('reopened', c.requestId, c.workerId)
+  if (dispute) void notifyAdmin('dispute', c.requestId, c.workerId)
   return dispute ? 'disputed' : 'reopened'
 }
 
 /** Either side asks an admin to decide (price agreed, but work or payment is in disagreement). */
 export async function openDispute(c: ClaimDoc, by: 'worker' | 'client', reason: string): Promise<void> {
   await updateDoc(claimRef(c.requestId, c.workerId), { status: 'disputed', disputeBy: by, disputeReason: reason, disputedAt: serverTimestamp() })
+  void notifyAdmin('dispute', c.requestId, c.workerId)
   const toWorker = by === 'client'
   await sendNotification({
     toId: toWorker ? c.workerId : c.clientId, fromId: toWorker ? c.clientId : c.workerId, workerId: c.workerId, requestId: c.requestId,
@@ -298,9 +300,8 @@ export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: 
     tx.update(claimRef(c.requestId, c.workerId), { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: cur.clientAgreed === true })
     tx.update(reqRef, { claimsCount: Math.max(0, r.claimsCount - 1), status: r.status === 'filled' ? 'open' : r.status, lastWorkerId: c.workerId })
     if (counted && wb && cb) {
-      const cents = cur.billCents ?? 0
-      writeCancel(tx, cur.workerId, 'worker', wb, cents, c.requestId, c.workerId)
-      writeCancel(tx, cur.clientId, 'client', cb, cents, c.requestId, c.workerId)
+      writeCancel(tx, cur.workerId, 'worker', wb, c.requestId, c.workerId)
+      writeCancel(tx, cur.clientId, 'client', cb, c.requestId, c.workerId)
     }
   })
   const toWorker = by === 'client'

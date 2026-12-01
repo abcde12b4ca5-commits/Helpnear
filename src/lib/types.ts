@@ -34,15 +34,9 @@ export interface AppConfig {
   noResponseStrikes: boolean
   autoConfirmDays: number
   disputeAfterReopens: number
-  /** Commission (needs feesEnabled). After this many accepted jobs the account is paused until the commission is paid. Admin > Settings. */
-  billingWorkerEvery: number
-  billingClientEvery: number
-  /** 'percent' = a share of the agreed prices of those jobs; 'fixed' = a flat amount per cycle. */
-  billingWorkerType: 'percent' | 'fixed'
-  billingClientType: 'percent' | 'fixed'
-  /** percent: 0-100; fixed: US dollars. */
-  billingWorkerValue: number
-  billingClientValue: number
+  /** Plans (needs feesEnabled). Everyone starts with this many free jobs (once per person); after that they buy a plan. Admin > Settings. */
+  freeJobsWorker: number
+  freeJobsClient: number
 }
 
 export interface Category {
@@ -152,9 +146,8 @@ export interface ClaimDoc {
   /** Client agreed to the worker's price and scope (reset when the worker edits them). */
   clientAgreed: boolean
   quotedCents: number
-  /** Commission counting: set when the worker accepted while commissions were on. billCents is the price at acceptance (what the percentage is taken from). */
+  /** Plans: set when the worker accepted while plans were on, so the job is counted for both sides (and taken back out if it is cancelled). */
   billCounted?: boolean
-  billCents?: number
   note: string
   createdAt: Timestamp | null
   finalCents?: number

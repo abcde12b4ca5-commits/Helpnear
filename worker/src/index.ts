@@ -6,6 +6,9 @@
 import { signJwt } from './jwt'
 import { runPolicy } from './policy'
 import { handleAngles, handleGenerate, handleImages, handlePublish, handleRunNow, runArticleJob } from './articles'
+import { pushToAdmins, pushToUser } from './push'
+import { handleCheckout, handleDodoWebhook } from './billing'
+import { handleNotify } from './notify'
 import { docsUrl, fsBool, fsFetch, fsString, getAccessToken, parseServiceAccount, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
 
 const APPCHECK_AUDIENCE = 'https://firebaseappcheck.googleapis.com/google.firebase.appcheck.v1.TokenExchangeService'
@@ -73,25 +76,10 @@ const EVENTS: Record<PushEvent, { caller: 'worker' | 'client'; status: string; t
   cancelled_by_client: { caller: 'client', status: 'cancelled', title: 'The client cancelled' },
 }
 const USER_ID = /^[A-Za-z0-9_-]{1,128}$/
-
-/** Sends one notification to every stored device token of a user (max 2). Removes tokens FCM says are stale. */
-async function pushToUser(sa: ServiceAccount, env: Env, userId: string, title: string, body: string, link: string, pageSize = 20): Promise<number> {
-  const tokensRes = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/users/${userId}/tokens?pageSize=${pageSize}`)
-  if (!tokensRes.ok) return 0
-  const docs = ((await tokensRes.json()) as { documents?: { name: string; fields?: FsFields }[] }).documents ?? []
-  let sent = 0
-  const icon = /^https?:\/\//.test(link) ? new URL('/icon-192.png', link).href : undefined
-  for (const d of docs) {
-    const token = fsString(d.fields, 'token')
-    if (!token) continue
-    const res = await fsFetch(sa, `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
-      method: 'POST',
-      body: JSON.stringify({ message: { token, notification: { title, body }, webpush: { notification: { icon }, fcm_options: { link } } } }), // the logo shows next to the notification
-    })
-    if (res.ok) sent++
-    else if (res.status === 404 || res.status === 400) await fsFetch(sa, `https://firestore.googleapis.com/v1/${d.name}`, { method: 'DELETE' }) // stale token
-  }
-  return sent
+/** What an admin's phone shows for each step (the admin panel is in Arabic). */
+const ADMIN_TITLES: Record<PushEvent, string> = {
+  accepted: 'عامل قبل طلب', agreed: 'العميل وافق على السعر', done: 'عامل أنهى خدمة', confirmed: 'العميل أكّد الخدمة',
+  reopened: 'العميل أعاد فتح الطلب', cancelled_by_worker: 'عامل ألغى طلب', cancelled_by_client: 'عميل ألغى طلب',
 }
 
 async function handlePush(req: Request, env: Env, cors: Record<string, string>): Promise<Response> {
@@ -137,6 +125,7 @@ async function handlePush(req: Request, env: Env, cors: Record<string, string>):
 
   const toClient = spec.caller === 'worker'
   const sent = await pushToUser(sa, env, toClient ? clientId : workerId, spec.title, title, `${env.SITE_URL}${toClient ? '/my-requests' : '/dashboard'}`)
+  await pushToAdmins(sa, env, ADMIN_TITLES[event], title) // the admin's phone hears about every step too (once per claim and event, same log as above)
   return json({ sent }, 200, cors)
 }
 
@@ -183,6 +172,7 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
     workers++
     sent += await pushToUser(sa, env, workerId, 'New request near you', title, `${env.SITE_URL}/feed`, 2)
   }
+  await pushToAdmins(sa, env, 'طلب جديد على الموقع', title)
   return json({ sent, workers }, 200, cors)
 }
 
@@ -214,6 +204,9 @@ export default {
       if (path === '/appcheck') return await handleAppCheck(req, env, cors)
       if (path === '/push') return await handlePush(req, env, cors)
       if (path === '/push-new') return await handlePushNew(req, env, cors)
+      if (path === '/notify') return await handleNotify(req, env, cors)
+      if (path === '/billing/checkout') return await handleCheckout(req, env, cors)
+      if (path === '/webhooks/dodo') return await handleDodoWebhook(req, env, cors)
       if (path === '/run-policy') return await handleRunPolicy(req, env, cors)
       if (path === '/articles/angles') return await handleAngles(req, env, cors)
       if (path === '/articles/generate') return await handleGenerate(req, env, cors)

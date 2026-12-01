@@ -80,7 +80,6 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
   let wb: BillingDoc | null = null
   let cb: BillingDoc | null = null
   let counted = false
-  let billCents = 0
   if (outcome === 'cancel') {
     const [snap, claimSnap] = await Promise.all([getDoc(doc(db, `requests/${c.requestId}`)), getDoc(claimRef)])
     if (!snap.exists()) throw new Error('The request no longer exists.')
@@ -88,7 +87,6 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
     // a cancelled job that was counted for the commission is taken back out of both counters
     const fresh = claimSnap.exists() ? (claimSnap.data() as ClaimDoc) : null
     counted = fresh?.billCounted === true
-    billCents = fresh?.billCents ?? 0
     if (counted) { [wb, cb] = await Promise.all([getBilling(c.workerId), getBilling(c.clientId)]) }
   }
   await adminWrite(adminId, `dispute-${outcome}`, `requests/${c.requestId}/claims/${c.workerId}`, (b) => {
@@ -98,9 +96,8 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
       b.update(claimRef, { status: 'cancelled', cancelledBy: 'admin', cancelReason: note.length >= 3 ? note : 'Cancelled by an admin', cancelledAt: serverTimestamp(), resolution: note })
       b.update(doc(db, `requests/${c.requestId}`), { claimsCount: Math.max(0, req.claimsCount - 1), status: req.status === 'filled' ? 'open' : req.status, lastWorkerId: c.workerId })
       if (counted) {
-        const cents = billCents
-        if (wb) b.update(billingRef(c.workerId), afterCancel(wb, 'worker', cents, billKey('x', c.requestId, c.workerId)))
-        if (cb) b.update(billingRef(c.clientId), afterCancel(cb, 'client', cents, billKey('x', c.requestId, c.workerId)))
+        if (wb) b.update(billingRef(c.workerId), afterCancel(wb, 'worker', billKey('x', c.requestId, c.workerId)))
+        if (cb) b.update(billingRef(c.clientId), afterCancel(cb, 'client', billKey('x', c.requestId, c.workerId)))
       }
     }
     if (opts.strikeTo) {

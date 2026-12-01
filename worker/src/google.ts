@@ -16,6 +16,12 @@ export interface Env {
   SITE_NAME?: string
   /** Optional. Set to 'true' (wrangler var) to require a verified e-mail again. Off by default. */
   REQUIRE_VERIFIED_EMAIL?: string
+  /** Dodo Payments (commission). Secrets: DODO_API_KEY, DODO_WEBHOOK_SECRET (whsec_...). Variables: DODO_PRODUCT_ID (a one-time "pay what you want" product), DODO_ENV ('live' or 'test', default test), DODO_MIN_CENTS (the product's minimum price in cents, default 100). */
+  DODO_API_KEY?: string
+  DODO_WEBHOOK_SECRET?: string
+  DODO_PRODUCT_ID?: string
+  DODO_ENV?: string
+  DODO_MIN_CENTS?: string
   FIREBASE_SA_JSON: string
   TURNSTILE_SECRET: string
   FIREBASE_PROJECT_ID: string

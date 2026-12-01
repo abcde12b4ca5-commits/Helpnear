@@ -37,12 +37,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   noResponseStrikes: true,
   autoConfirmDays: 7,
   disputeAfterReopens: 2,
-  billingWorkerEvery: 10,
-  billingClientEvery: 10,
-  billingWorkerType: 'percent',
-  billingClientType: 'percent',
-  billingWorkerValue: 5,
-  billingClientValue: 5,
+  freeJobsWorker: 10,
+  freeJobsClient: 10,
 }
 
 type RestValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null }

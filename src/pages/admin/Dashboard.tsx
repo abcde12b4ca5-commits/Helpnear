@@ -6,6 +6,8 @@ import { adminWrite } from '../../lib/admin'
 import { cached, clearCache } from '../../lib/cache'
 import { DEFAULT_CONFIG, getAppConfig } from '../../lib/catalog'
 import { friendlyError } from '../../lib/errors'
+import { enablePush, pushSupported } from '../../lib/push'
+import { playChime } from '../../lib/sound'
 import { callWorker, type ArticleSettings, type RunNowResult } from '../../lib/articles'
 import { Pill, btn, btnGhost, card } from '../../components/ui'
 import { Icon } from '../../components/AdminIcon'
@@ -18,6 +20,30 @@ const SYSTEM: [keyof AppConfig, string, string][] = [
   ['chatEnabled', 'الدردشة داخل التطبيق', 'التواصل المباشر بين العميل والعامل'],
   ['autoRulesEnabled', 'قواعد الاستخدام العادل التلقائية', 'تحرير وتأكيد تلقائي ومخالفات وتجميد'],
 ]
+/** One tap on the admin's phone or computer: from then on every new member, request, accepted job, dispute and payment sends a notification there. */
+function AdminPhonePush() {
+  const { user } = useAuth()
+  const [state, setState] = useState<'checking' | 'unsupported' | 'off' | 'on' | 'denied'>('checking')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    pushSupported().then((ok) => setState(!ok ? 'unsupported' : Notification.permission === 'granted' ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off')).catch(() => setState('unsupported'))
+  }, [])
+  if (state === 'checking' || !user) return null
+  return (
+    <section className={card} aria-label="إشعارات الهاتف">
+      <p className="text-sm font-semibold">إشعارات الهاتف</p>
+      {state === 'unsupported' && <p className="text-sm text-mu">هذا المتصفح لا يدعم الإشعارات. على الآيفون: أضف الموقع إلى الشاشة الرئيسية أولًا ثم افتحه منها.</p>}
+      {state === 'denied' && <p className="text-sm text-mu">الإشعارات محظورة لهذا الموقع في إعدادات المتصفح. اسمح بها ثم أعد تحميل الصفحة.</p>}
+      {state === 'on' && <p className="text-sm">تصلك إشعارات عن كل شيء يحدث في الموقع على هذا الجهاز. <button className={btnGhost} onClick={() => playChime(true)}>جرّب الصوت</button></p>}
+      {(state === 'off' || state === 'on') && (
+        <button className={btnGhost} onClick={async () => { setErr(null); try { setState((await enablePush(user.uid)) === 'enabled' ? 'on' : 'denied') } catch (e) { setErr(friendlyError(e)) } }}>
+          {state === 'on' ? 'تفعيل على هذا الجهاز مرة أخرى' : 'تفعيل الإشعارات على هذا الجهاز'}
+        </button>
+      )}
+      {err && <p className="text-sm text-danger-tx" role="alert">{err}</p>}
+    </section>
+  )
+}
 const ar = new Intl.NumberFormat('ar-EG')
 const MODE_TEXT = { off: 'متوقف', draft: 'يحفظ مسودات للمراجعة', checked: 'ينشر بعد فحص الجودة', publish: 'ينشر مباشرة' } as const
 const HOUR = 3_600_000
@@ -98,6 +124,7 @@ export default function Dashboard({ onGo, auto, tools, onAutoChanged }: Props) {
 
   return (
     <div className="space-y-5">
+      <AdminPhonePush />
       <section className="ax-banner" aria-label="ملخص اليوم">
         <div className="ax-banner-top">
           <div><p className="ad-crumb">لوحة التحكم / نظرة عامة</p><h1>لوحة المعلومات</h1></div>

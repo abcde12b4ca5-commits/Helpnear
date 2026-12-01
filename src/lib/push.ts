@@ -1,5 +1,6 @@
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { app, auth, db, WORKER_URL } from './firebase'
+import { playChime } from './sound'
 
 const VAPID: string = import.meta.env.VITE_FIREBASE_VAPID_KEY ?? ''
 
@@ -50,4 +51,25 @@ export function notifyEvent(event: PushEvent, requestId: string, workerId?: stri
 /** Fire-and-forget: asks the edge worker to push the workers whose area and service match a new request. */
 export function notifyNewRequest(requestId: string): Promise<void> {
   return callWorker('/push-new', { requestId })
+}
+
+/** Fire-and-forget: tells the admins' phones about something new that has no other server step (a sign-up, a dispute). The worker checks it really happened. */
+export function notifyAdmin(event: 'signup' | 'dispute', requestId?: string, workerId?: string): Promise<void> {
+  return callWorker('/notify', { event, ...(requestId ? { requestId } : {}), ...(workerId ? { workerId } : {}) })
+}
+
+let listening = false
+/** While the site is open, a push that arrives shows the notification and plays the site's chime. (In the background the phone uses its own sound.)
+ *  Only starts for people who turned push on; everyone else never downloads the messaging code. */
+export async function listenForeground(): Promise<void> {
+  if (listening || !pushConfigured || !('Notification' in window) || Notification.permission !== 'granted') return
+  if (!(await pushSupported())) return
+  listening = true
+  const { getMessaging, onMessage } = await import('firebase/messaging')
+  onMessage(getMessaging(app), (payload) => {
+    playChime()
+    const n = payload.notification
+    if (!n?.title) return
+    void navigator.serviceWorker.getRegistration().then((r) => r?.showNotification(n.title ?? '', { body: n.body, icon: '/icon-192.png', vibrate: [120, 60, 120, 60, 240] } as NotificationOptions))
+  })
 }

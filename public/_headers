@@ -73,6 +73,9 @@
 /notifications
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+/plans
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store
 
 # Installable app: manifest and icons are small and rarely change
 /manifest.webmanifest

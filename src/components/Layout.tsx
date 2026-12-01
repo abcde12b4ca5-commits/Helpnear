@@ -11,6 +11,9 @@ import { useAuth } from '../lib/auth'
 import { ensureAppCheck } from '../lib/firebase'
 import { getAppConfig } from '../lib/catalog'
 import { getUnreadCount } from '../lib/notifications'
+import { getBilling, isPaused } from '../lib/billing'
+import { listenForeground } from '../lib/push'
+import { unlockAudio } from '../lib/sound'
 import { friendlyError } from '../lib/errors'
 import { btnGhost } from './ui'
 import { useRouteMeta } from '../lib/useRouteMeta'
@@ -39,18 +42,46 @@ export default function Layout({ children }: { children: ReactNode }) {
   useRouteMeta()
   const [maintenance, setMaintenance] = useState(false)
   const [unread, setUnread] = useState(0)
+  const [feesOn, setFeesOn] = useState(false)
+  const [paused, setPaused] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [menuPath, setMenuPath] = useState<string | null>(null)
   const menuOpen = menuPath === pathname // closes automatically when the route changes
   useEffect(() => {
     if (user && profile) getUnreadCount(user.uid).then(setUnread).catch(() => undefined)
   }, [user, profile])
+  // Sound and push while the site is open: the first tap allows audio, and people who turned push on hear the site's chime for each new notification.
+  useEffect(() => {
+    const unlock = () => { unlockAudio(); window.removeEventListener('pointerdown', unlock) }
+    window.addEventListener('pointerdown', unlock)
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
+  useEffect(() => { if (user && profile) void listenForeground().catch(() => undefined) }, [user, profile])
   const [mountedAt] = useState(() => Date.now())
   // A signed-out visitor reading public pages (home, how it works, services, legal) does not need the maintenance flag, so they cost NO Firestore read.
   // It is loaded for signed-in users and on the sign-in / sign-up pages, and then reused from the browser cache for 5 minutes.
   const needsConfig = Boolean(user) || pathname === '/login' || pathname === '/signup'
   useEffect(() => { if (needsConfig) ensureAppCheck() }, [needsConfig]) // sign-in/up pages warm up bot protection while the person types
-  useEffect(() => { if (needsConfig) getAppConfig().then((c) => setMaintenance(c.maintenanceMode)).catch(() => undefined) }, [needsConfig])
+  useEffect(() => { if (needsConfig) getAppConfig().then((c) => { setMaintenance(c.maintenanceMode); setFeesOn(c.feesEnabled === true) }).catch(() => undefined) }, [needsConfig])
+  // Plans: an account that used all its jobs sees a banner with a link to the plans. One read, remembered for 5 minutes (and dropped when the payment page is open, which reads fresh).
+  useEffect(() => {
+    if (!user || !profile || !feesOn) return
+    const key = `hn_paused_${user.uid}`
+    let live = true
+    const run = async () => {
+      try {
+        const hit = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { at: number; v: boolean } | null
+        if (hit && Date.now() - hit.at < 300_000 && pathname !== '/plans') { if (live) setPaused(hit.v); return }
+      } catch { /* no storage: just read */ }
+      const [c, b] = await Promise.all([getAppConfig(), getBilling(user.uid)])
+      const v = isPaused(c, b, profile.role === 'worker' ? 'worker' : 'client')
+      if (live) setPaused(v)
+      try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), v })) } catch { /* optional */ }
+    }
+    run().catch(() => undefined)
+    return () => { live = false }
+  }, [user, profile, feesOn, pathname])
+  const showPaused = paused && Boolean(user && profile && feesOn) // signed out or plans off: never shown, whatever was remembered
   useEffect(() => {
     let ticking = false
     const onScroll = () => {
@@ -80,6 +111,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <NavLink to="/profile" className={cls}>Profile</NavLink>
     </>)}
     {user && profile && <NavLink to="/notifications" className={cls}>Notifications{unread > 0 ? ` (${unread})` : ''}</NavLink>}
+    {user && profile && feesOn && <NavLink to="/plans" className={cls}>Plans{showPaused ? ' (renew)' : ''}</NavLink>}
     {isAdmin && <NavLink to="/admin" className={cls}>Admin</NavLink>}
   </>)
 
@@ -141,6 +173,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           Your account is limited until {profile.frozenUntil.toDate().toLocaleDateString('en-US')}{profile.frozenReason ? `: ${profile.frozenReason}` : '.'} You cannot {profile.role === 'worker' ? 'accept new requests' : 'post new requests'} until then. Contact support if you think this is a mistake.
         </div>
       )}
+      {showPaused && pathname !== '/plans' && <div className="bg-warn-bg px-4 py-2 pt-20 text-center text-sm text-warn-tx" role="alert">You have used all your jobs. <Link to="/plans" className="font-semibold underline">Choose a plan</Link> to continue.</div>}
       {maintenance && <div className="bg-danger-bg px-4 py-2 pt-20 text-center text-sm text-danger-tx" role="alert">{brand.name} is in maintenance mode. Some actions may be unavailable.</div>}
       {isHome
         ? <main id="main" className="w-full flex-1">{children}</main>

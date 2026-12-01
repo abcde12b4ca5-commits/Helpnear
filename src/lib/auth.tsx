@@ -19,6 +19,7 @@ import {
 import { Timestamp, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { auth, db, ensureAppCheck } from './firebase'
 import { getAppConfig, getLegal } from './catalog'
+import { notifyAdmin } from './push'
 import type { Role, UserDoc, WorkerDoc } from './types'
 
 interface AuthState {
@@ -137,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         termsAcceptedAt: serverTimestamp(), over18: true, status: 'active', createdAt: serverTimestamp(),
       })
     } catch (e) { await undo(); throw e }
+    void notifyAdmin('signup') // the admin's phone hears about a new member (checked and sent once by the edge worker)
     await load(cred.user)
     return role
   }, [load])
@@ -182,6 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await cred.user.delete().catch(() => undefined) // avoid an orphan account without a profile
         throw e
       }
+      void notifyAdmin('signup')
       await load(cred.user)
     },
     async signIn(email, password) { ensureAppCheck(); await signInWithEmailAndPassword(auth, email, password) },

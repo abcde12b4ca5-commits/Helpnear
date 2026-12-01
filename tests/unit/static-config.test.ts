@@ -56,7 +56,7 @@ describe('security headers (public/_headers)', () => {
     expect(all).toContain('! Access-Control-Allow-Origin')
   })
   it('never lets a browser or shared cache store private pages', () => {
-    for (const p of ['/admin*', '/chat/*', '/login', '/signup', '/post', '/my-requests', '/profile', '/feed', '/dashboard', '/onboarding', '/notifications']) expect(val(blocks.get(p) ?? [], 'Cache-Control'), p).toBe('no-store')
+    for (const p of ['/admin*', '/chat/*', '/login', '/signup', '/post', '/my-requests', '/profile', '/feed', '/dashboard', '/onboarding', '/notifications', '/plans']) expect(val(blocks.get(p) ?? [], 'Cache-Control'), p).toBe('no-store')
   })
   it('keeps fonts local (no Google Fonts), so first paint never waits for another server', () => {
     for (const f of ['index.html', 'scripts/prerender.mjs']) expect(readFileSync(f, 'utf8'), f).not.toMatch(/fonts\.(googleapis|gstatic)\.com/)

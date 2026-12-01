@@ -112,19 +112,17 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
       if (!req?.fields) continue
       const status = fsString(req.fields, 'status')
       const reason = `No agreed price within ${cfg.noResponseHours} hours`
-      // A job that was counted for the commission is taken back out of both people's counters in the same atomic commit (never below zero).
+      // A job that was counted for the plans is taken back out of both people's counters in the same atomic commit (never below zero).
       const billWrites: unknown[] = []
       if (fsBool(d.fields, 'billCounted')) {
-        const cents = fsNum(d.fields, 'billCents')
         const key = `x:${requestId}:${workerId}`
         for (const [uid, side] of [[workerId, 'worker'], [fsString(d.fields, 'clientId'), 'client']] as const) {
           const b = await getDoc(`billing/${uid}`)
           if (!b?.fields) continue
-          const [nF, cF, kF] = side === 'worker' ? ['wCount', 'wCents', 'wKey'] : ['cCount', 'cCents', 'cKey']
+          const [nF, kF] = side === 'worker' ? ['wCount', 'wKey'] : ['cCount', 'cKey']
           const n = fsNum(b.fields, nF)
-          const c = fsNum(b.fields, cF)
-          billWrites.push({ update: { name: b.name, fields: { [nF]: int(n > 0 ? n - 1 : 0), [cF]: int(c - cents >= 0 ? c - cents : 0), [kF]: str(key) } },
-            updateMask: { fieldPaths: [nF, cF, kF] }, currentDocument: { updateTime: b.updateTime } })
+          billWrites.push({ update: { name: b.name, fields: { [nF]: int(n > 0 ? n - 1 : 0), [kF]: str(key) } },
+            updateMask: { fieldPaths: [nF, kF] }, currentDocument: { updateTime: b.updateTime } })
         }
       }
       const res = await call(`${base}:commit`, {

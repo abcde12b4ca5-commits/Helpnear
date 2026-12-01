@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth'
 import { listNotifications, markRead } from '../lib/notifications'
 import { friendlyError } from '../lib/errors'
 import { enablePush, pushSupported } from '../lib/push'
+import { playChime, setSound, soundOn } from '../lib/sound'
 import { Empty, ErrorBox, Spinner, btnGhost, card } from '../components/ui'
 import type { NotificationDoc } from '../lib/types'
 
@@ -14,6 +15,7 @@ export default function Notifications() {
   const [error, setError] = useState<string | null>(null)
   const [canPush, setCanPush] = useState(false)
   const [pushMsg, setPushMsg] = useState('')
+  const [sound, setSoundState] = useState(soundOn())
   useEffect(() => { pushSupported().then(setCanPush).catch(() => setCanPush(false)) }, [])
 
   useEffect(() => {
@@ -36,6 +38,10 @@ export default function Notifications() {
           {pushMsg && <span className="ml-2" role="status">{pushMsg}</span>}
         </p>
       )}
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <button className={btnGhost} onClick={() => { setSound(!sound); setSoundState(!sound); if (!sound) playChime(true) }} aria-pressed={sound}>Notification sound: {sound ? 'On' : 'Off'}</button>
+        <button className={btnGhost} onClick={() => playChime(true)}>Test sound</button>
+      </p>
       {items.length === 0 && <Empty>No notifications yet.</Empty>}
       <ul className="space-y-2">
         {items.map((n) => (

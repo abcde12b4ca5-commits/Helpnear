@@ -34,3 +34,7 @@ One small worker, two jobs. It lives in the same repo but is deployed separately
 - The App Check *custom token* claims (`app_id`, audience, 5-minute expiry) follow the Admin SDK behaviour as I know it; the exchange endpoint and body were checked in the official REST reference, the claim set was not. First live test: call `/appcheck` and confirm it returns a token. If it returns an error, compare against the Firebase Admin SDK `appCheck().createToken()` output.
 - Free-tier limits of Workers, App Check and FCM: check the pricing pages.
 - Rate limiting per IP is not implemented here. Turnstile already limits scripted abuse of `/appcheck`; `/push` needs a valid verified user and is deduplicated per claim.
+
+## Plan payments (Dodo Payments)
+Routes: `POST /billing/checkout` (signed-in user, body `{ packageId }`), `POST /webhooks/dodo` (Dodo, signature checked), `POST /notify` (sign-up and dispute alerts for admin phones).
+Secrets: `DODO_API_KEY`, `DODO_WEBHOOK_SECRET`. Variables: `DODO_PRODUCT_ID` (one-time Pay What You Want product), `DODO_ENV` (`test` or `live`), `DODO_MIN_CENTS` (the product minimum, default 100). Full steps: `docs/commission.md`.

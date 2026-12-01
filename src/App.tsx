@@ -16,6 +16,7 @@ const Feed = lazy(() => import('./pages/Feed'))
 const WorkerDashboard = lazy(() => import('./pages/WorkerDashboard'))
 const WorkerProfile = lazy(() => import('./pages/WorkerProfile'))
 const Notifications = lazy(() => import('./pages/Notifications'))
+const Plans = lazy(() => import('./pages/Plans'))
 const Chat = lazy(() => import('./pages/Chat'))
 const Admin = lazy(() => import('./pages/Admin'))
 const Invite = lazy(() => import('./pages/Invite'))
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/claims" element={<Navigate to="/dashboard" replace />} />
         <Route path="/worker/:id" element={<WorkerProfile />} />
         <Route path="/notifications" element={<RequireAnyRole><Notifications /></RequireAnyRole>} />
+        <Route path="/plans" element={<RequireAnyRole><Plans /></RequireAnyRole>} />
         <Route path="/chat/:threadId" element={<Chat />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<p className="text-sm text-mu">Page not found.</p>} />
