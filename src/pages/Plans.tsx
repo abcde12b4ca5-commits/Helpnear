@@ -27,7 +27,7 @@ export default function Plans() {
     let live = true
     Promise.all([getAppConfig(), getBilling(user.uid), listPlansFor(side), listMyInvoices(user.uid)])
       .then(([c, b, p, inv]) => { if (live) { setCfg(c); setBill(b); setPlans(p); setInvoices(inv) } })
-      .catch((e) => { if (live) { setError(friendlyError(e)); setBill(null); setPlans([]); setInvoices([]) } })
+      .catch((e) => { console.error('Plans: loading failed', e); if (live) { setError(friendlyError(e)); setBill(null); setPlans([]); setInvoices([]) } })
     return () => { live = false }
   }, [user, side, tick])
 
@@ -49,6 +49,8 @@ export default function Plans() {
     } catch (e) { setError(friendlyError(e)); setBusy(null) }
   }
 
+  // a failed read used to leave the spinner forever with no message: show the error instead
+  if (!cfg && error) return <div className="max-w-2xl space-y-4"><PageHeader title="Plans" /><ErrorBox message={error} /></div>
   if (!cfg || bill === undefined || !plans || !invoices) return <Spinner />
   const used = countOf(bill, side)
   const limit = limitOf(cfg, bill, side)
