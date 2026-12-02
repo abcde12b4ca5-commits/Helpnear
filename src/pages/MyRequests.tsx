@@ -1,24 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
 import PageHeader from '../components/PageHeader'
 import InviteCard from '../components/InviteCard'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getAppConfig } from '../lib/catalog'
-import { ensureThread } from '../lib/chat'
 import RateWorker from '../components/RateWorker'
 import { getRatings } from '../lib/reviews'
-import { agreeClaim, cancelClaim, cancelRequest, closeRequest, confirmDone, getClientStats, getMyRequests, getRequestClaims, openDispute, reopenClaim, type Cursor, type Stats } from '../lib/requests'
+import { agreeClaim, cancelClaim, cancelRequest, closeRequest, confirmDone, getClientStats, getMyRequests, getRequestClaims, noShowOpensAt, openDispute, reopenClaim, reportNoShow, type Cursor, type Stats } from '../lib/requests'
 import { formatCents } from '../lib/money'
 import { claimLabel } from '../lib/labels'
 import { friendlyError } from '../lib/errors'
-import RequestCard from '../components/RequestCard'
+import RequestCard, { formatWhen } from '../components/RequestCard'
 import { CancelForm, DisputeForm, StatsGrid, StrikeNotice } from '../components/ClaimBits'
 import { Empty, ErrorBox, Spinner, btn, btnGhost } from '../components/ui'
 import type { ClaimDoc, RequestDoc } from '../lib/types'
 
 export default function MyRequests() {
   const { user } = useAuth()
-  const nav = useNavigate()
   const [items, setItems] = useState<RequestDoc[]>([])
   const [claims, setClaims] = useState<Record<string, ClaimDoc[]>>({})
   const [cursor, setCursor] = useState<Cursor>(null)
@@ -27,12 +25,12 @@ export default function MyRequests() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [statsFailed, setStatsFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [chatEnabled, setChatEnabled] = useState(false)
+  const [noShowHours, setNoShowHours] = useState(2)
   const [ratings, setRatings] = useState<Record<string, { average: number; count: number }>>({})
   useEffect(() => { const ids = Object.values(claims).flat().map((c) => c.workerId); if (ids.length) getRatings(ids).then((r) => setRatings((prev) => ({ ...prev, ...r }))).catch(() => undefined) }, [claims])
   const [cancelling, setCancelling] = useState<string | null>(null)
   const [disputing, setDisputing] = useState<string | null>(null)
-  useEffect(() => { getAppConfig().then((c) => setChatEnabled(c.chatEnabled)).catch(() => undefined) }, [])
+  useEffect(() => { getAppConfig().then((c) => setNoShowHours(c.noShowAfterHours)).catch(() => undefined) }, [])
 
   const apply = useCallback((page: { items: RequestDoc[]; cursor: Cursor; done: boolean }, lists: Record<string, ClaimDoc[]>, reset: boolean) => {
     setItems((prev) => (reset ? page.items : [...prev, ...page.items]))
@@ -87,12 +85,18 @@ export default function MyRequests() {
                   <p className="text-mu">{c.note}</p>
                   <p className="mt-1 font-medium text-ac">{claimLabel(c, 'client')}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {c.status === 'accepted' && !c.clientAgreed && <button className={btn} onClick={() => act(() => agreeClaim(c))}>Agree to price and work</button>}
+                    {c.status === 'accepted' && !c.clientAgreed && <button className={btn} onClick={() => act(() => agreeClaim(c))}>Agree and share my address with this worker</button>}
                     {c.status === 'done' && <button className={btn} onClick={() => act(() => confirmDone(c))}>Confirm service was done</button>}
                     {c.status === 'done' && <button className={btnGhost} onClick={() => act(async () => { await reopenClaim(c) })}>Not done yet</button>}
                                         {c.status === 'accepted' && <button className={btnGhost} onClick={() => setCancelling(k)}>Cancel this worker</button>}
                     {((c.status === 'accepted' && c.clientAgreed) || c.status === 'done') && <button className={btnGhost} onClick={() => setDisputing(k)}>Report a problem</button>}
-                    {chatEnabled && c.status !== 'cancelled' && user && <button className={btnGhost} onClick={async () => { try { nav(`/chat/${await ensureThread({ requestId: r.id, workerId: c.workerId, clientId: user.uid })}`) } catch (e) { setError(friendlyError(e)) } }}>Message</button>}
+                    {c.status === 'accepted' && c.clientAgreed && (() => {
+                      const opens = noShowOpensAt(c, noShowHours)
+                      if (opens == null) return null
+                      return Date.now() >= opens
+                        ? <button className={btnGhost} onClick={() => { if (window.confirm('Report that this worker did not come? Another worker will be able to accept, and the worker gets a no-show strike.')) void act(() => reportNoShow(c)) }}>Worker did not come</button>
+                        : <span className="self-center text-xs text-mu">If the worker does not come, you can report it from {formatWhen({ toDate: () => new Date(opens) })}.</span>
+                    })()}
                   </div>
                   {c.status === 'confirmed' && user && <RateWorker requestId={r.id} workerId={c.workerId} clientId={user.uid} workerName={c.workerName} />}
                   {disputing === k && user && <DisputeForm onSubmit={(reason) => act(async () => { await openDispute(c, 'client', reason); setDisputing(null) })} onClose={() => setDisputing(null)} />}

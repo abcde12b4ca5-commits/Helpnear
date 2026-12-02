@@ -11,9 +11,7 @@ const LEGAL_TTL = 60 * 60_000
 
 export const DEFAULT_CONFIG: AppConfig = {
   referralEnabled: false,
-  referralInviterPct: 50,
-  referralInviteePct: 25,
-  referralRewardDays: 90,
+  referralFreeJobs: 3,
   referralMaxPerUser: 10,
   referralBadgeAt: 3,
   signupOpen: true,
@@ -21,8 +19,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   maxWorkersPerRequest: 5,
   requestExpiryHours: 72,
   maxCategoriesPerWorker: 5,
-  revealContactOnClaim: true,
-  chatEnabled: false,
   freeRequestsPerClient: 0,
   feesEnabled: false,
   promotionFeeUsd: null,
@@ -39,6 +35,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   disputeAfterReopens: 2,
   freeJobsWorker: 10,
   freeJobsClient: 10,
+  noShowAfterHours: 2,
+  noShowFreezeAt: 2,
+  noShowFreezeDays: 30,
+  noShowWindowDays: 180,
 }
 
 type RestValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null }

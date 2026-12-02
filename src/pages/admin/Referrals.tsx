@@ -53,11 +53,11 @@ export default function Referrals() {
     if (approve) {
       const c = await getCountFromServer(query(collection(db, 'referrals'), where('inviterId', '==', r.inviterId), where('status', '==', 'rewarded')))
       if (c.data().count >= cfg.referralMaxPerUser) { setErr(`وصل صاحب الدعوة إلى الحد الأقصى (${cfg.referralMaxPerUser} دعوات مكافأة). ارفض هذه الدعوة أو ارفع الحد من الإعدادات.`); return }
-      if (!window.confirm(`اعتماد المكافأة؟ خصم ${cfg.referralInviterPct}% لصاحب الدعوة و${cfg.referralInviteePct}% للمدعو لمدة ${cfg.referralRewardDays} يومًا بعد تشغيل الرسوم.`)) return
+      if (!window.confirm(`اعتماد المكافأة؟ سيحصل صاحب الدعوة على ${cfg.referralFreeJobs} طلب مجاني.`)) return
     } else if (!window.confirm('رفض هذه الدعوة؟ لن تُمنح أي مكافأة.')) return
     setBusy(r.id); setErr(null); setMsg(null)
     try {
-      await decideReferral(user.uid, r.id, approve ? cfg : false)
+      await decideReferral(user.uid, r.id, approve ? { freeJobs: cfg.referralFreeJobs } : false)
       setMsg(approve ? 'تم اعتماد المكافأة.' : 'تم رفض الدعوة.')
       setTick((t) => t + 1)
     } catch (e) { setErr(friendlyError(e)) } finally { setBusy(null) }
@@ -66,7 +66,7 @@ export default function Referrals() {
   return (
     <div className="space-y-4">
       <p className="rounded-xl border border-ln p-3 text-sm" role="note">
-        {cfg.referralEnabled ? 'نظام الدعوات مفعّل.' : 'نظام الدعوات متوقف حاليًا (فعّله من الإعدادات).'} المكافأة وعد بخصم على رسوم مستقبلية ({cfg.referralInviterPct}% لصاحب الدعوة و{cfg.referralInviteePct}% للمدعو لمدة {cfg.referralRewardDays} يومًا)، ولا تُدفع أموال الآن. اعتمدها بعد التأكد أن المدعو أنهى أول عمل مؤكد وأن الحسابين لشخصين مختلفين.
+        {cfg.referralEnabled ? 'نظام الدعوات مفعّل.' : 'نظام الدعوات متوقف حاليًا (فعّله من الإعدادات).'} المكافأة {cfg.referralFreeJobs} طلب مجاني لصاحب الدعوة (تغيّر العدد من الإعدادات). تُمنح تلقائيًا عندما ينهي العميل المدعو أول طلب مؤكد، ويمكنك هنا الاعتماد أو الرفض يدويًا قبل ذلك (مثلًا لو الحسابان لشخص واحد).
       </p>
       <div className="ad-seg" role="group" aria-label="حالة الدعوات">
         {STATES.map(([k, label]) => <button key={k} type="button" aria-pressed={status === k} onClick={() => { setRows(null); setErr(null); setMsg(null); setStatus(k) }}>{label}</button>)}
@@ -83,7 +83,7 @@ export default function Referrals() {
                   <div className="min-w-0 text-sm">
                     <p><b>المدعو:</b> {x?.invitee.name} <span className="ad-ltr text-mu">{x?.invitee.email}</span> · {r.inviteeRole === 'worker' ? 'مقدّم خدمة' : 'عميل'}{x?.reviews != null && ` · تقييمات: ${x.reviews}`}</p>
                     <p><b>صاحب الدعوة:</b> {x?.inviter.name} <span className="ad-ltr text-mu">{x?.inviter.email}</span></p>
-                    <p className="text-mu">تاريخ الدعوة: {day(r.createdAt)}{r.status === 'rewarded' && ` · اعتُمدت ${day(r.rewardedAt)}: ${r.inviterPct}% و${r.inviteePct}% لمدة ${r.days} يومًا`}</p>
+                    <p className="text-mu">تاريخ الدعوة: {day(r.createdAt)}{r.status === 'rewarded' && ` · اعتُمدت ${day(r.rewardedAt)}: ${r.freeJobs ?? 0} طلب مجاني`}</p>
                   </div>
                   {r.status === 'pending' && (
                     <div className="flex gap-2">

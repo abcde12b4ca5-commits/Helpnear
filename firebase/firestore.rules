@@ -18,6 +18,19 @@ service cloud.firestore {
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
+    // ---------- no way to reach each other outside the platform ----------
+    // Mirror of src/lib/contactGuard.ts. The page checks first; this is the real lock, so editing the page code cannot skip it.
+    // Blocks: 7+ digits in a row (any alphabet) or 9+ digits split by spaces/dots/dashes, e-mails, links, @handles, chat apps, "call me" phrases.
+    function noContact(s) {
+      return s is string && !(
+        s.lower().matches('(?s).*([0-9٠-٩۰-۹]{7}|[0-9٠-٩۰-۹]([ ._()-]{0,2}[0-9٠-٩۰-۹]){8}).*')
+        || s.lower().matches('(?s).*[a-z0-9._%+-]+ ?([@]|[(]at[)]) ?[a-z0-9-]+ ?([.]|[(]dot[)]) ?[a-z]{2,}.*')
+        || s.lower().matches('(?s).*(https?://|www[.]|[a-z0-9-]+[.](com|net|org|io|me|app|ly|us|co|info|biz)([^a-z]|$)).*')
+        || s.lower().matches('(?s).*(^|[^a-z0-9])[@][a-z0-9_.]{3,}.*')
+        || s.lower().matches('(?s).*(whats ?app|wa[.]me|telegram|t[.]me/|snap ?chat|instagram|facebook|messenger|viber|wechat|tiktok|discord|skype).*')
+        || s.lower().matches('(?s).*(call me|text me|my (phone|cell|mobile|number|email)|phone number|dm me|email me|reach me at|contact me at).*'));
+    }
+
     // ---------- public config (no secrets inside) ----------
     match /config/{docId} {
       allow get, list: if true;
@@ -66,7 +79,7 @@ service cloud.firestore {
       allow create: if signedIn() && uid() == userId
         && allKeys(['role','displayName','email','termsVersion','privacyVersion','termsAcceptedAt','over18','status','createdAt'])
         && request.resource.data.role in ['client', 'worker']
-        && str(request.resource.data.displayName, 1, 60)
+        && str(request.resource.data.displayName, 1, 60) && noContact(request.resource.data.displayName)
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.termsVersion == get(/databases/$(database)/documents/legal/terms).data.version
         && str(request.resource.data.privacyVersion, 1, 40)
@@ -77,7 +90,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/config/app).data.signupOpen == true;
       allow update: if signedIn() && uid() == userId
         && changed().hasOnly(['displayName', 'termsVersion', 'privacyVersion', 'termsAcceptedAt'])
-        && str(request.resource.data.displayName, 1, 60)
+        && str(request.resource.data.displayName, 1, 60) && noContact(request.resource.data.displayName)
         && (request.resource.data.termsVersion == resource.data.termsVersion
             || (request.resource.data.termsVersion == get(/databases/$(database)/documents/legal/terms).data.version
                 && request.resource.data.termsAcceptedAt == request.time));
@@ -89,7 +102,8 @@ service cloud.firestore {
     }
 
     // ---------- invitations (invite program). Document id = the invited person's uid, so each person can be invited once ----------
-    // Created by the invited person right after sign-up (within one day); only an admin can approve or reject. The reward itself is a promise of a future fee discount, never money.
+    // Created by the invited person right after sign-up (within one day). The reward is free jobs for the inviter: the scheduled edge worker grants it by itself
+    // when the invited client's first job is confirmed (Admin > Settings sets the number); an admin can also approve or reject here.
     match /referrals/{inviteeId} {
       allow get: if signedIn() && (uid() == inviteeId || resource.data.inviterId == uid() || isAdmin());
       allow list: if isAdmin() || (signedIn() && resource.data.inviterId == uid());
@@ -106,12 +120,10 @@ service cloud.firestore {
         && resource.data.status == 'pending'
         && request.resource.data.adminId == uid()
         && ((changed().hasOnly(['status', 'adminId']) && request.resource.data.status == 'rejected')
-          || (changed().hasOnly(['status', 'adminId', 'rewardedAt', 'inviterPct', 'inviteePct', 'days'])
+          || (changed().hasOnly(['status', 'adminId', 'rewardedAt', 'freeJobs'])
               && request.resource.data.status == 'rewarded'
               && request.resource.data.rewardedAt == request.time
-              && request.resource.data.inviterPct is int && request.resource.data.inviterPct >= 0 && request.resource.data.inviterPct <= 100
-              && request.resource.data.inviteePct is int && request.resource.data.inviteePct >= 0 && request.resource.data.inviteePct <= 100
-              && request.resource.data.days is int && request.resource.data.days >= 1 && request.resource.data.days <= 3650));
+              && request.resource.data.freeJobs is int && request.resource.data.freeJobs >= 0 && request.resource.data.freeJobs <= 1000));
       allow delete: if false;
     }
 
@@ -128,8 +140,8 @@ service cloud.firestore {
 
     // ---------- worker profiles ----------
     function validWorker(d) {
-      return str(d.displayName, 1, 60)
-        && str(d.bio, 0, 500)
+      return str(d.displayName, 1, 60) && noContact(d.displayName)
+        && str(d.bio, 0, 500) && noContact(d.bio)
         && d.categories is list && d.categories.size() >= 1 && d.categories.size() <= 5
         && str(d.baseZip, 5, 5) && d.baseZip.matches('^[0-9]{5}$')
         && str(d.city, 1, 80) && str(d.state, 2, 2)
@@ -140,8 +152,8 @@ service cloud.firestore {
         && d.cities is list && d.cities.size() <= 10 && (d.workMode == 'radius' || d.cities.size() >= 1)
         && d.matchKeys is list && d.matchKeys.size() >= 1 && d.matchKeys.size() <= 500
         && d.confirmedCategories is list && d.confirmedCategories.hasAll(d.categories)
-        && str(d.licenseNote, 0, 200)
-        && str(d.insuranceNote, 0, 200);
+        && str(d.licenseNote, 0, 200) && noContact(d.licenseNote)
+        && str(d.insuranceNote, 0, 200) && noContact(d.insuranceNote);
     }
     match /workers/{workerId} {
       allow get: if signedIn();
@@ -201,11 +213,11 @@ service cloud.firestore {
         && request.resource.data.clientId == uid()
         && userDoc().role == 'client' && userDoc().status == 'active'
         && !(userDoc().get('frozenUntil', request.time) > request.time)
-        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','expiresAt','promoted'])
+        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
         && str(request.resource.data.categoryId, 1, 60)
         && str(request.resource.data.categoryName, 1, 80)
-        && str(request.resource.data.title, 5, 100)
-        && str(request.resource.data.description, 10, 2000)
+        && str(request.resource.data.title, 5, 100) && noContact(request.resource.data.title)
+        && str(request.resource.data.description, 30, 2000) && noContact(request.resource.data.description)
         && request.resource.data.urgency in ['asap', 'this_week', 'flexible']
         && str(request.resource.data.budgetRange, 0, 40)
         && str(request.resource.data.zip, 5, 5) && request.resource.data.zip.matches('^[0-9]{5}$')
@@ -226,12 +238,15 @@ service cloud.firestore {
         && request.resource.data.promoted == false
         && request.resource.data.matchKey == request.resource.data.categoryId + '|' + request.resource.data.cell
         && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(7, 'd')
+        // the client picks the date and time of the work: from 30 minutes to 30 days ahead. Workers can accept until then.
+        && request.resource.data.scheduledAt is timestamp
+        && request.resource.data.scheduledAt > request.time + duration.value(30, 'm')
+        && request.resource.data.scheduledAt <= request.time + duration.value(30, 'd')
+        && request.resource.data.expiresAt == request.resource.data.scheduledAt
         && get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.enabled == true
         && !get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.get('disabledStates', []).hasAny([request.resource.data.state])
         && getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.lastPostAt == request.time
-        && existsAfter(/databases/$(database)/documents/requests/$(requestId)/private/contact)
+        && existsAfter(/databases/$(database)/documents/requests/$(requestId)/private/location)
         // plans: a client who used the free jobs and every plan bought must buy one before posting again (counters: billing/{uid})
         && !(get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false) == true
              && exists(/databases/$(database)/documents/billing/$(request.auth.uid))
@@ -273,26 +288,43 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // private/location: the exact address, pin and landmark. private/photos: up to two small pictures of the job.
+      // private/contact: old requests only (the app no longer collects phone numbers); never readable by a worker.
       match /private/{docId} {
-        function validContact(d) {
-          return str(d.phone, 0, 30) && str(d.email, 0, 120)
-            && (d.phone.size() > 0 || d.email.size() > 0)
-            && d.preferredContactMethod in ['phone', 'email', 'text'];
+        function validLocation(d) {
+          return str(d.addressDetails, 10, 300) && noContact(d.addressDetails)
+            && str(d.landmark, 3, 150) && noContact(d.landmark)
+            && d.pinLat is number && d.pinLat >= -90 && d.pinLat <= 90
+            && d.pinLng is number && d.pinLng >= -180 && d.pinLng <= 180;
         }
-        allow create: if signedIn() && docId == 'contact'
+        function ownsRequest() { return get(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid(); }
+        // a worker the client agreed to (price agreed, job not cancelled)
+        function agreedWorker() {
+          return exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
+            && get(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid)).data.clientAgreed == true
+            && get(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid)).data.status in ['accepted', 'done', 'confirmed', 'disputed'];
+        }
+        allow create: if signedIn() && docId == 'location'
           && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
-          && allKeys(['phone', 'email', 'preferredContactMethod'])
-          && validContact(request.resource.data);
-        allow update: if signedIn() && docId == 'contact'
-          && get(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
-          && allKeys(['phone', 'email', 'preferredContactMethod'])
-          && validContact(request.resource.data);
-        allow get: if signedIn() && docId == 'contact' && (
-          get(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
-          || (exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
-              && get(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid)).data.status in ['accepted', 'done', 'confirmed', 'disputed']
-              && get(/databases/$(database)/documents/config/app).data.revealContactOnClaim == true)
+          && allKeys(['addressDetails', 'landmark', 'pinLat', 'pinLng'])
+          && validLocation(request.resource.data);
+        allow update: if signedIn() && docId == 'location' && ownsRequest()
+          && allKeys(['addressDetails', 'landmark', 'pinLat', 'pinLng'])
+          && validLocation(request.resource.data);
+        allow get: if signedIn() && docId == 'location' && (ownsRequest() || agreedWorker() || isAdmin());
+
+        allow create: if signedIn() && docId == 'photos'
+          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
+          && allKeys(['images'])
+          && request.resource.data.images is list && request.resource.data.images.size() >= 1 && request.resource.data.images.size() <= 2;
+        allow get: if signedIn() && docId == 'photos' && (
+          ownsRequest()
+          || (get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'open'
+              && exists(/databases/$(database)/documents/workers/$(request.auth.uid)))
+          || exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
           || isAdmin());
+
+        allow get: if signedIn() && docId == 'contact' && (ownsRequest() || isAdmin());
         allow list, delete: if false;
       }
 
@@ -303,7 +335,7 @@ service cloud.firestore {
         // accept: price + scope note, one claim per worker per request
         allow create: if verified() && uid() == workerId
           && request.resource.data.keys().hasAll(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted'])
+          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted', 'scheduledAt'])
           // plans: while plans are on, every accepted job is counted for the worker and the client in this same transaction (see match /billing)
           && request.resource.data.get('billCounted', false) == get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false)
           && (request.resource.data.get('billCounted', false) != true || (
@@ -315,11 +347,12 @@ service cloud.firestore {
           && request.resource.data.categoryId == parentReq().categoryId
           && request.resource.data.categoryName == parentReq().categoryName
           && request.resource.data.title == parentReq().title
-          && str(request.resource.data.workerName, 1, 60)
+          && str(request.resource.data.workerName, 1, 60) && noContact(request.resource.data.workerName)
+          && (!('scheduledAt' in request.resource.data) || request.resource.data.scheduledAt == parentReq().scheduledAt)
           && request.resource.data.status == 'accepted'
           && request.resource.data.clientAgreed == false
           && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
-          && str(request.resource.data.note, 0, 500)
+          && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note)
           && request.resource.data.createdAt == request.time
           && parentReq().status == 'open'
           && parentReq().expiresAt > request.time
@@ -340,14 +373,14 @@ service cloud.firestore {
           && resource.data.status == 'accepted' && resource.data.clientAgreed == false
           && changed().hasOnly(['quotedCents', 'note'])
           && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
-          && str(request.resource.data.note, 0, 500);
+          && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note);
         // worker changes a quote that was already agreed: allowed only together with resetting the agreement
         allow update: if verified() && uid() == resource.data.workerId
           && resource.data.status == 'accepted' && resource.data.clientAgreed == true
           && changed().hasOnly(['quotedCents', 'note', 'clientAgreed'])
           && request.resource.data.clientAgreed == false
           && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
-          && str(request.resource.data.note, 0, 500);
+          && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note);
         // the client agrees to the price and the work
         allow update: if verified() && uid() == resource.data.clientId
           && resource.data.status == 'accepted' && resource.data.clientAgreed == false
@@ -380,7 +413,7 @@ service cloud.firestore {
           && request.resource.data.reopenCount == resource.data.get('reopenCount', 0) + 1
           && request.resource.data.reopenCount >= get(/databases/$(database)/documents/config/app).data.get('disputeAfterReopens', 2)
           && request.resource.data.disputeBy == 'client'
-          && str(request.resource.data.disputeReason, 5, 500)
+          && str(request.resource.data.disputeReason, 5, 500) && noContact(request.resource.data.disputeReason)
           && request.resource.data.disputedAt == request.time;
         // either side raises a dispute (an admin decides). Only after the price was agreed.
         allow update: if verified() && (uid() == resource.data.workerId || uid() == resource.data.clientId)
@@ -389,7 +422,7 @@ service cloud.firestore {
           && changed().hasOnly(['status', 'disputeBy', 'disputeReason', 'disputedAt'])
           && request.resource.data.status == 'disputed'
           && request.resource.data.disputeBy == (uid() == resource.data.workerId ? 'worker' : 'client')
-          && str(request.resource.data.disputeReason, 5, 500)
+          && str(request.resource.data.disputeReason, 5, 500) && noContact(request.resource.data.disputeReason)
           && request.resource.data.disputedAt == request.time;
         // either side cancels before it is done; the request counter must drop by one in the same transaction.
         // cancelWasLate records whether the client had already agreed (the scheduled worker turns late cancellations into strikes).
@@ -399,10 +432,28 @@ service cloud.firestore {
           && request.resource.data.status == 'cancelled'
           && request.resource.data.cancelledBy == (uid() == resource.data.workerId ? 'worker' : 'client')
           && request.resource.data.cancelWasLate == resource.data.clientAgreed
-          && str(request.resource.data.cancelReason, 3, 200)
+          && str(request.resource.data.cancelReason, 3, 200) && noContact(request.resource.data.cancelReason)
           && request.resource.data.cancelledAt == request.time
           && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1
           // a counted job leaves both counters in the same transaction
+          && (resource.data.get('billCounted', false) != true || (
+                getAfter(/databases/$(database)/documents/billing/$(resource.data.workerId)).data.wKey == 'x:' + requestId + ':' + resource.data.workerId
+                && getAfter(/databases/$(database)/documents/billing/$(resource.data.clientId)).data.cKey == 'x:' + requestId + ':' + resource.data.workerId));
+
+        // the client reports a no-show: only for a worker the client agreed to, and only once the appointment plus the waiting time (Admin > Settings, default 2 hours) has passed.
+        // Same release as a cancellation (slot freed, counters taken back); `noShow` makes the scheduled edge worker add a no-show strike for the worker.
+        allow update: if verified() && uid() == resource.data.clientId
+          && resource.data.status == 'accepted' && resource.data.clientAgreed == true
+          && changed().hasOnly(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'cancelWasLate', 'noShow'])
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.cancelledBy == 'client'
+          && request.resource.data.noShow == true
+          && request.resource.data.cancelWasLate == false
+          && request.resource.data.cancelReason == 'Worker did not show up'
+          && request.resource.data.cancelledAt == request.time
+          && request.time >= parentReq().get('scheduledAt', request.time + duration.value(1, 'd'))
+               + duration.value(get(/databases/$(database)/documents/config/app).data.get('noShowAfterHours', 2), 'h')
+          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1
           && (resource.data.get('billCounted', false) != true || (
                 getAfter(/databases/$(database)/documents/billing/$(resource.data.workerId)).data.wKey == 'x:' + requestId + ':' + resource.data.workerId
                 && getAfter(/databases/$(database)/documents/billing/$(resource.data.clientId)).data.cKey == 'x:' + requestId + ':' + resource.data.workerId));
@@ -524,7 +575,7 @@ service cloud.firestore {
         && allKeys(['userId', 'role', 'type', 'requestId', 'note', 'createdAt', 'by'])
         && str(request.resource.data.userId, 1, 128)
         && request.resource.data.role in ['client', 'worker']
-        && request.resource.data.type in ['late_cancel', 'no_response', 'conduct', 'warning', 'dispute']
+        && request.resource.data.type in ['late_cancel', 'no_response', 'conduct', 'warning', 'dispute', 'no_show']
         && str(request.resource.data.requestId, 0, 80)
         && str(request.resource.data.note, 0, 300)
         && request.resource.data.by == 'admin'
@@ -558,7 +609,7 @@ service cloud.firestore {
         && request.resource.data.clientId == uid()
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
-        && str(request.resource.data.text, 0, 500)
+        && str(request.resource.data.text, 0, 500) && noContact(request.resource.data.text)
         && request.resource.data.createdAt == request.time
         && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
         && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.resource.data.workerId))
@@ -592,56 +643,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- chat (Stage 2, gated by config/app.chatEnabled) ----------
+    // ---------- chat: removed on purpose. Clients and workers never talk directly; everything runs through the request, the agreed price and the notifications. ----------
     match /threads/{threadId} {
-      allow get: if signedIn()
-        && get(/databases/$(database)/documents/config/app).data.chatEnabled == true
-        && (resource == null
-            || resource.data.clientId == uid()
-            || resource.data.workerId == uid()
-            || (isAdmin() && resource.data.reported == true));
-      allow list: if false;
-      allow create: if verified()
-        && get(/databases/$(database)/documents/config/app).data.chatEnabled == true
-        && allKeys(['requestId', 'workerId', 'clientId', 'blockedBy', 'reported', 'createdAt'])
-        && threadId == request.resource.data.requestId + '_' + request.resource.data.workerId
-        && (uid() == request.resource.data.clientId || uid() == request.resource.data.workerId)
-        && request.resource.data.blockedBy == ''
-        && request.resource.data.reported == false
-        && request.resource.data.createdAt == request.time
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == request.resource.data.clientId
-        && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.resource.data.workerId));
-      // block / unblock (only the blocker can unblock)
-      allow update: if signedIn()
-        && get(/databases/$(database)/documents/config/app).data.chatEnabled == true
-        && (resource.data.clientId == uid() || resource.data.workerId == uid())
-        && changed().hasOnly(['blockedBy'])
-        && request.resource.data.blockedBy in ['', uid()]
-        && (resource.data.blockedBy == '' || resource.data.blockedBy == uid());
-      // flag a thread as reported so an admin may read it
-      allow update: if signedIn()
-        && (resource.data.clientId == uid() || resource.data.workerId == uid())
-        && changed().hasOnly(['reported'])
-        && request.resource.data.reported == true;
-      allow delete: if false;
-
-      match /messages/{messageId} {
-        allow get, list: if signedIn()
-          && get(/databases/$(database)/documents/config/app).data.chatEnabled == true
-          && (get(/databases/$(database)/documents/threads/$(threadId)).data.clientId == uid()
-              || get(/databases/$(database)/documents/threads/$(threadId)).data.workerId == uid()
-              || (isAdmin() && get(/databases/$(database)/documents/threads/$(threadId)).data.reported == true));
-        allow create: if verified()
-          && get(/databases/$(database)/documents/config/app).data.chatEnabled == true
-          && allKeys(['senderId', 'text', 'createdAt'])
-          && request.resource.data.senderId == uid()
-          && str(request.resource.data.text, 1, 1000)
-          && request.resource.data.createdAt == request.time
-          && (get(/databases/$(database)/documents/threads/$(threadId)).data.clientId == uid()
-              || get(/databases/$(database)/documents/threads/$(threadId)).data.workerId == uid())
-          && get(/databases/$(database)/documents/threads/$(threadId)).data.blockedBy == '';
-        allow update, delete: if false;
-      }
+      allow read, write: if false;
+      match /messages/{messageId} { allow read, write: if false; }
     }
   }
 }

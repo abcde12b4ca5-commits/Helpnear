@@ -17,7 +17,6 @@ import type { AppConfig } from '../../lib/types'
 const SYSTEM: [keyof AppConfig, string, string][] = [
   ['signupOpen', 'التسجيل مفتوح', 'قبول تسجيل العملاء ومقدمي الخدمة الجدد'],
   ['maintenanceMode', 'وضع الصيانة', 'شريط تنبيه لكل المستخدمين وحماية حصة القراءة'],
-  ['chatEnabled', 'الدردشة داخل التطبيق', 'التواصل المباشر بين العميل والعامل'],
   ['autoRulesEnabled', 'قواعد الاستخدام العادل التلقائية', 'تحرير وتأكيد تلقائي ومخالفات وتجميد'],
 ]
 /** One tap on the admin's phone or computer: from then on every new member, request, accepted job, dispute and payment sends a notification there. */

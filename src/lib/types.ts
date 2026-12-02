@@ -2,14 +2,11 @@ import type { Timestamp } from 'firebase/firestore'
 
 export type Role = 'client' | 'worker'
 export type Urgency = 'asap' | 'this_week' | 'flexible'
-export type ContactMethod = 'phone' | 'email' | 'text'
 
 export interface AppConfig {
-  /** Invite program. Rewards are discounts on FUTURE platform fees (fees are not enabled yet), granted by an admin after the invited person's first confirmed job. */
+  /** Invite program. When an invited CLIENT gets a first job confirmed, the inviter automatically receives `referralFreeJobs` free jobs (set in Admin > Settings). */
   referralEnabled: boolean
-  referralInviterPct: number
-  referralInviteePct: number
-  referralRewardDays: number
+  referralFreeJobs: number
   referralMaxPerUser: number
   referralBadgeAt: number
   signupOpen: boolean
@@ -17,8 +14,6 @@ export interface AppConfig {
   maxWorkersPerRequest: number
   requestExpiryHours: number
   maxCategoriesPerWorker: number
-  revealContactOnClaim: boolean
-  chatEnabled: boolean
   freeRequestsPerClient: number
   feesEnabled: boolean
   promotionFeeUsd: number | null
@@ -37,6 +32,12 @@ export interface AppConfig {
   /** Plans (needs feesEnabled). Everyone starts with this many free jobs (once per person); after that they buy a plan. Admin > Settings. */
   freeJobsWorker: number
   freeJobsClient: number
+  /** No-show rule: the client presses "worker did not come" once this many hours have passed after the appointment. */
+  noShowAfterHours: number
+  /** A worker with this many no-shows inside `noShowWindowDays` is frozen for `noShowFreezeDays`. All editable in Admin > Settings. */
+  noShowFreezeAt: number
+  noShowFreezeDays: number
+  noShowWindowDays: number
 }
 
 export interface Category {
@@ -124,13 +125,20 @@ export interface RequestDoc {
   matchKey: string
   createdAt: Timestamp | null
   expiresAt: Timestamp
+  /** The date and time the client wants the work done. Older requests do not have it. */
+  scheduledAt?: Timestamp
 }
 
-export interface ContactDoc {
-  phone: string
-  email: string
-  preferredContactMethod: ContactMethod
+/** Exact place of the work. Stored apart from the request: only the client, an admin and a worker the client agreed to can read it. */
+export interface LocationDoc {
+  addressDetails: string
+  landmark: string
+  pinLat: number
+  pinLng: number
 }
+
+/** Up to two small compressed photos of the job (data URLs). Readable by the client, admins and workers who can see the request. */
+export interface PhotosDoc { images: string[] }
 
 export type ClaimStatus = 'accepted' | 'done' | 'confirmed' | 'cancelled' | 'disputed' | 'voided'
 
@@ -149,6 +157,10 @@ export interface ClaimDoc {
   /** Plans: set when the worker accepted while plans were on, so the job is counted for both sides (and taken back out if it is cancelled). */
   billCounted?: boolean
   note: string
+  /** Copied from the request when the worker accepts, so jobs show their time without another read. */
+  scheduledAt?: Timestamp
+  /** True when the client reported that the worker did not show up (a no-show strike for the worker). */
+  noShow?: boolean
   createdAt: Timestamp | null
   finalCents?: number
   doneAt?: Timestamp | null
@@ -188,22 +200,7 @@ export interface NotificationDoc {
   createdAt: Timestamp | null
 }
 
-export interface MessageDoc {
-  id: string
-  senderId: string
-  text: string
-  createdAt: Timestamp | null
-}
-
-export interface ThreadDoc {
-  requestId: string
-  workerId: string
-  clientId: string
-  blockedBy: string
-  reported: boolean
-}
-
-export type StrikeType = 'late_cancel' | 'no_response' | 'conduct' | 'warning' | 'dispute'
+export type StrikeType = 'late_cancel' | 'no_response' | 'conduct' | 'warning' | 'dispute' | 'no_show'
 
 export interface StrikeDoc {
   id: string
@@ -223,10 +220,9 @@ export interface ReferralDoc {
   inviteeRole: Role
   status: 'pending' | 'rewarded' | 'rejected'
   createdAt: Timestamp
-  /** Set by an admin when the reward is approved: the discounts promised for the future, frozen at that moment. */
+  /** Set when the reward is granted (automatically after the invited client's first confirmed job, or by an admin). */
   rewardedAt?: Timestamp
-  inviterPct?: number
-  inviteePct?: number
-  days?: number
+  /** Free jobs given to the inviter, frozen at that moment. */
+  freeJobs?: number
   adminId?: string
 }

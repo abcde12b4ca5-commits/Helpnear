@@ -13,7 +13,7 @@ vi.mock('../../src/lib/firebase', () => ({ get db() { return state.db }, auth: {
 import { clearCache } from '../../src/lib/cache'
 import { cellsCovering, encodeGeohash, matchKeysFor } from '../../src/lib/geo'
 import {
-  acceptRequest, agreeClaim, cancelClaim, cancelRequest, confirmDone, createRequests, declineRequest, getClientStats, getContact, getDeclined,
+  acceptRequest, agreeClaim, cancelClaim, cancelRequest, confirmDone, createRequests, declineRequest, getClientStats, getDeclined, getLocation,
   getMyRequests, getPostCooldownSeconds, getRequestClaims, getWorkerClaims, getWorkerStats, loadFeed, markDone, newFeedState, openDispute, reopenClaim,
   type NewRequestInput,
 } from '../../src/lib/requests'
@@ -36,8 +36,9 @@ const workerDoc = (cats: string[], over: Partial<WorkerDoc> = {}) => worker(cats
 
 const input = (over: Partial<NewRequestInput> = {}, workersNeeded = 2): NewRequestInput => ({
   clientId: 'client1', zip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, cell: CELL, urgency: 'asap', budgetRange: '$100-$200',
-  contact: { phone: '5551234567', email: '', preferredContactMethod: 'phone' },
-  positions: [{ categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded, title: 'Deep clean', description: 'Two bedroom apartment deep clean' }],
+  scheduledAt: new Date(Date.now() + 48 * 3600_000),
+  location: { addressDetails: '12 Oak Street, apartment 4', landmark: 'Blue gate next to the pharmacy', pinLat: LAT, pinLng: LNG },
+  positions: [{ categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded, title: 'Deep clean', description: 'Two bedroom apartment deep clean: kitchen, bathroom and all the floors', images: [] }],
   ...over,
 })
 
@@ -47,7 +48,7 @@ async function seed() {
   await env.withSecurityRulesDisabled(async (c) => {
     const db = c.firestore()
     await setDoc(doc(db, 'legal/terms'), { version: 'v1' })
-    await setDoc(doc(db, 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, requestExpiryHours: 72, disputeAfterReopens: 2, revealContactOnClaim: true, chatEnabled: false })
+    await setDoc(doc(db, 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, requestExpiryHours: 72, disputeAfterReopens: 2 })
     await setDoc(doc(db, 'categories/cleaning'), { enabled: true, disabledStates: ['NY'] })
     await setDoc(doc(db, 'categories/painting'), { enabled: true, disabledStates: [] })
     for (const c1 of ['client1', 'client2']) await setDoc(doc(db, `users/${c1}`), { role: 'client', status: 'active', displayName: c1 })
@@ -78,8 +79,8 @@ describe('posting a request (createRequests)', () => {
   it('posts several positions as one group, ids groupId-0..n', async () => {
     as('client1')
     const ids = await createRequests(input({ positions: [
-      { categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded: 1, title: 'Clean kitchen', description: 'Kitchen deep clean please' },
-      { categoryId: 'painting', categoryName: 'Painting', workersNeeded: 2, title: 'Paint bedroom', description: 'Paint two bedroom walls' },
+      { categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded: 1, title: 'Clean kitchen', description: 'Kitchen deep clean please, including the oven and the fridge', images: [] },
+      { categoryId: 'painting', categoryName: 'Painting', workersNeeded: 2, title: 'Paint bedroom', description: 'Paint two bedroom walls, white, with a ladder and two coats', images: [] },
     ] }))
     expect(ids).toHaveLength(2)
     expect(ids.map((i) => i.split('-')[1])).toEqual(['0', '1'])
@@ -242,13 +243,15 @@ describe('accepting rules (as seen through the app code)', () => {
     await expect(accept('w1', 'doesNotExist123456789-0')).rejects.toThrow()
   })
 
-  it('hides the client\'s contact details until a worker accepts', async () => {
+  it('hides the exact address until the client agrees to the worker', async () => {
     as('client1'); const [id] = await createRequests(input({}, 2))
-    as('w1'); await expect(getContact(id)).rejects.toThrow()
+    as('w1'); await expect(getLocation(id)).rejects.toThrow()
     await accept('w1', id)
-    as('w1'); expect((await getContact(id)).phone).toBe('5551234567')
-    as('w2'); await expect(getContact(id)).rejects.toThrow()
-    as('client1'); expect((await getContact(id)).phone).toBe('5551234567')
+    as('w1'); await expect(getLocation(id)).rejects.toThrow() // accepted, not agreed yet
+    as('client1'); await agreeClaim(await claimOf(id, 'w1'))
+    as('w1'); expect((await getLocation(id)).landmark).toBe('Blue gate next to the pharmacy')
+    as('w2'); await expect(getLocation(id)).rejects.toThrow()
+    as('client1'); expect((await getLocation(id)).addressDetails).toContain('Oak Street')
   })
 })
 
@@ -259,7 +262,7 @@ describe('cancelling and fair use', () => {
     as('w1'); await cancelClaim(await claimOf(id, 'w1'), 'worker', 'Plans changed')
     expect(await raw(`requests/${id}`)).toMatchObject({ status: 'open', claimsCount: 0 })
     expect(await claimOf(id, 'w1')).toMatchObject({ status: 'cancelled', cancelledBy: 'worker', cancelWasLate: false })
-    as('w1'); await expect(getContact(id)).rejects.toThrow() // contact hidden again
+    as('w1'); await expect(getLocation(id)).rejects.toThrow() // address hidden again
   })
 
   it('cancelling AFTER the client agreed is marked late (the scheduled worker turns it into a strike)', async () => {
@@ -321,7 +324,7 @@ describe('privacy between users', () => {
   it('one client cannot read another client\'s requests or contact', async () => {
     as('client1'); const [id] = await createRequests(input())
     as('client2')
-    await expect(getContact(id)).rejects.toThrow()
+    await expect(getLocation(id)).rejects.toThrow()
     expect((await getMyRequests('client2', null)).items).toHaveLength(0)
     await expect(getMyRequests('client1', null)).rejects.toThrow() // asking for client1's list while signed in as client2
   })

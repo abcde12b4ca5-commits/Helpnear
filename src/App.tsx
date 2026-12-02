@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import TermsGate from './components/TermsGate'
@@ -17,11 +17,23 @@ const WorkerDashboard = lazy(() => import('./pages/WorkerDashboard'))
 const WorkerProfile = lazy(() => import('./pages/WorkerProfile'))
 const Notifications = lazy(() => import('./pages/Notifications'))
 const Plans = lazy(() => import('./pages/Plans'))
-const Chat = lazy(() => import('./pages/Chat'))
 const Admin = lazy(() => import('./pages/Admin'))
 const Invite = lazy(() => import('./pages/Invite'))
 const AuthCheck = lazy(() => import('./pages/AuthCheck'))
 const GoogleReturn = lazy(() => import('./pages/GoogleReturn'))
+
+/** Pages the server builds itself (/blog, /services, /locations ...) are not React routes. If a link to one of them was opened
+ *  from inside the app (for example from a notification), React Router would say "Page not found" until a refresh.
+ *  Here we load the real page from the server instead. Anything else really is a missing page. */
+const SERVER_PAGES = /^\/(blog|services|locations|how-it-works\/?$|sitemap|llms)/
+function NotFound() {
+  const path = window.location.pathname
+  const server = SERVER_PAGES.test(path) && !window.location.search.includes('hn-reload')
+  useEffect(() => {
+    if (server) window.location.replace(`${path}${window.location.search ? `${window.location.search}&` : '?'}hn-reload=1${window.location.hash}`)
+  }, [server, path])
+  return server ? <p className="text-sm text-mu">Loading...</p> : <p className="text-sm text-mu">Page not found. <a className="underline" href="/">Go to the home page</a>.</p>
+}
 
 export default function App() {
   return (
@@ -47,9 +59,8 @@ export default function App() {
         <Route path="/worker/:id" element={<WorkerProfile />} />
         <Route path="/notifications" element={<RequireAnyRole><Notifications /></RequireAnyRole>} />
         <Route path="/plans" element={<RequireAnyRole><Plans /></RequireAnyRole>} />
-        <Route path="/chat/:threadId" element={<Chat />} />
         <Route path="/admin" element={<Admin />} />
-        <Route path="*" element={<p className="text-sm text-mu">Page not found.</p>} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
       </TermsGate>

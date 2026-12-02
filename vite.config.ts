@@ -11,7 +11,7 @@ function brandHtml(): Plugin {
   try { logo = (JSON.parse(readFileSync(new URL('./src/shared/logo-data.json', import.meta.url), 'utf8')) as { mark: string }).mark } catch { /* keep the file path */ }
   // Short fingerprint of public/install.js and install.css: when either changes the address changes, so they can be cached for a year.
   const installVer = createHash('sha1').update(readFileSync(new URL('./public/install.js', import.meta.url))).update(readFileSync(new URL('./public/install.css', import.meta.url))).digest('hex').slice(0, 10)
-  const site = (process.env.SITE_URL || 'https://example.pages.dev').replace(/\/$/, '')
+  const site = (process.env.SITE_URL || 'https://helpnear.pages.dev').replace(/\/$/, '')
   return { name: 'brand-html', transformIndexHtml: (html) => html.replaceAll('%BRAND_NAME%', name).replaceAll('%BRAND_HEAD%', name.length > 4 && name.startsWith('Help') ? name.slice(0, 4) : name).replaceAll('%BRAND_TAIL%', name.length > 4 && name.startsWith('Help') ? name.slice(4) : '').replaceAll('%BRAND_TAGLINE%', tagline).replaceAll('%SITE_URL%', site).replaceAll('%LOGO_DATA%', logo).replaceAll('%INSTALL_VER%', installVer) }
 }
 

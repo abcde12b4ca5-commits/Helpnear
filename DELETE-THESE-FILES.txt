@@ -1,0 +1,6 @@
+Delete these two files from your project (chat was removed):
+src/lib/chat.ts
+src/pages/Chat.tsx
+
+After copying the files over your project, run:  npm install
+(package.json now includes leaflet and @types/leaflet)

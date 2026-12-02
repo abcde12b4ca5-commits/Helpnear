@@ -28,6 +28,7 @@ import {
 
 let env: RulesTestEnvironment
 const hours = (n: number) => Timestamp.fromMillis(Date.now() + n * 3600_000)
+const LOC = { addressDetails: '12 Oak Street, apartment 4', landmark: 'Blue gate next to the pharmacy', pinLat: 29.76, pinLng: -95.36 }
 
 const ctx = (uid: string, verified = true) =>
   env.authenticatedContext(uid, { email: `${uid}@example.com`, email_verified: verified })
@@ -42,7 +43,7 @@ const workerDoc = (categories: string[], cells: string[] = [CELL]) => ({
 const requestDoc = (id: string, over: Record<string, unknown> = {}) => ({
   clientId: 'client1', categoryId: 'cleaning', categoryName: 'Cleaning', zip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36,
   cell: CELL, workersNeeded: 2, title: `Job ${id}`, description: 'Two bedroom apartment', urgency: 'asap', budgetRange: '',
-  status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: Timestamp.now(), expiresAt: hours(48), promoted: false, ...over,
+  status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: Timestamp.now(), scheduledAt: hours(48), expiresAt: hours(48), promoted: false, ...over,
 })
 
 const claimDoc = (requestId: string, workerId: string, over: Record<string, unknown> = {}) => ({
@@ -55,7 +56,7 @@ async function seed() {
   await env.withSecurityRulesDisabled(async (c) => {
     const db = c.firestore()
     await setDoc(doc(db, 'legal/terms'), { version: 'v1' })
-    await setDoc(doc(db, 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, revealContactOnClaim: true, chatEnabled: false, disputeAfterReopens: 2 })
+    await setDoc(doc(db, 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, disputeAfterReopens: 2 })
     await setDoc(doc(db, 'categories/cleaning'), { enabled: true, disabledStates: ['NY'] })
     await setDoc(doc(db, 'categories/painting'), { enabled: true, disabledStates: [] })
     await setDoc(doc(db, 'users/client1'), { role: 'client', status: 'active' })
@@ -72,7 +73,7 @@ async function seed() {
     await setDoc(doc(db, 'admins/admin1'), { createdAt: Timestamp.now() })
     // r1: open, 2 workers wanted, none yet
     await setDoc(doc(db, 'requests/r1'), requestDoc('r1'))
-    await setDoc(doc(db, 'requests/r1/private/contact'), { phone: '555', email: '', preferredContactMethod: 'phone' })
+    await setDoc(doc(db, 'requests/r1/private/location'), LOC)
     // r2: w1 accepted, price NOT agreed yet
     await setDoc(doc(db, 'requests/r2'), requestDoc('r2', { claimsCount: 1 }))
     await setDoc(doc(db, 'requests/r2/claims/w1'), claimDoc('r2', 'w1'))
@@ -90,17 +91,23 @@ async function seed() {
     await setDoc(doc(db, 'requests/r6/claims/w1'), claimDoc('r6', 'w1', { clientAgreed: true, status: 'done', finalCents: 13000, doneAt: Timestamp.now(), reopenCount: 1 }))
     await setDoc(doc(db, 'requests/r7'), requestDoc('r7', { claimsCount: 1, workersNeeded: 1, status: 'filled' }))
     await setDoc(doc(db, 'requests/r7/claims/w1'), claimDoc('r7', 'w1', { clientAgreed: true, status: 'disputed', finalCents: 13000, doneAt: Timestamp.now(), disputeBy: 'client', disputeReason: 'Not finished', disputedAt: Timestamp.now() }))
-    for (const r of ['r2', 'r3', 'r4', 'r5', 'r6', 'r7']) await setDoc(doc(db, `requests/${r}/private/contact`), { phone: '555', email: '', preferredContactMethod: 'phone' })
+    for (const r of ['r2', 'r3', 'r4', 'r5', 'r6', 'r7']) await setDoc(doc(db, `requests/${r}/private/location`), LOC)
+    // r8: price agreed, the appointment was 3 hours ago (a no-show can be reported). r9: price agreed, the appointment is tomorrow.
+    await setDoc(doc(db, 'requests/r8'), requestDoc('r8', { claimsCount: 1, workersNeeded: 1, status: 'filled', scheduledAt: hours(-3) }))
+    await setDoc(doc(db, 'requests/r8/claims/w1'), claimDoc('r8', 'w1', { clientAgreed: true }))
+    await setDoc(doc(db, 'requests/r9'), requestDoc('r9', { claimsCount: 1, workersNeeded: 1, status: 'filled', scheduledAt: hours(24) }))
+    await setDoc(doc(db, 'requests/r9/claims/w1'), claimDoc('r9', 'w1', { clientAgreed: true }))
+    for (const r of ['r8', 'r9']) await setDoc(doc(db, `requests/${r}/private/location`), LOC)
   })
 }
 
 const GID = 'Abcdefghij1234567890' // a 20-character group id, like the one the app generates
-const newRequest = (clientId: string, overrides: Record<string, unknown> = {}) => ({
+const newRequest = (clientId: string, overrides: Record<string, unknown> = {}) => { const when = hours(48); return {
   clientId, groupId: GID, groupSize: 1, categoryId: 'cleaning', categoryName: 'Cleaning', zip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36,
-  cell: CELL, workersNeeded: 2, title: 'Deep clean', description: 'Need a deep clean of 2 rooms', urgency: 'asap', budgetRange: '$100',
-  status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: serverTimestamp(), expiresAt: hours(72),
+  cell: CELL, workersNeeded: 2, title: 'Deep clean', description: 'Need a deep clean of 2 rooms: kitchen and the living room, floors and windows too', urgency: 'asap', budgetRange: '$100',
+  status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: serverTimestamp(), scheduledAt: when, expiresAt: when,
   promoted: false, ...overrides,
-})
+} }
 
 async function post(uid: string, verified = true, overrides: Record<string, unknown> = {}, opts: { id?: string; rateGroup?: string } = {}) {
   const db = ctx(uid, verified).firestore()
@@ -108,7 +115,7 @@ async function post(uid: string, verified = true, overrides: Record<string, unkn
   const b = writeBatch(db)
   b.set(doc(db, `rate/${uid}`), { lastPostAt: serverTimestamp(), groupId: opts.rateGroup ?? GID })
   b.set(doc(db, `requests/${id}`), newRequest(uid, overrides))
-  b.set(doc(db, `requests/${id}/private/contact`), { phone: '555', email: '', preferredContactMethod: 'phone' })
+  b.set(doc(db, `requests/${id}/private/location`), LOC)
   return b.commit()
 }
 
@@ -119,7 +126,7 @@ async function postGroup(uid: string, ids: string[]) {
   b.set(doc(db, `rate/${uid}`), { lastPostAt: serverTimestamp(), groupId: GID })
   for (const id of ids) {
     b.set(doc(db, `requests/${id}`), newRequest(uid, { groupSize: ids.length, categoryId: id.endsWith('-1') ? 'painting' : 'cleaning', categoryName: id.endsWith('-1') ? 'Painting' : 'Cleaning', matchKey: `${id.endsWith('-1') ? 'painting' : 'cleaning'}|${CELL}` }))
-    b.set(doc(db, `requests/${id}/private/contact`), { phone: '555', email: '', preferredContactMethod: 'phone' })
+    b.set(doc(db, `requests/${id}/private/location`), LOC)
   }
   return b.commit()
 }
@@ -207,7 +214,7 @@ describe('auth and roles', () => {
 })
 
 describe('requests', () => {
-  it('lets a verified client post (request + contact + cooldown in one batch)', async () => {
+  it('lets a verified client post (request + exact location + cooldown in one batch)', async () => {
     await assertSucceeds(post('client1'))
   })
   it('blocks suspended users and workers from posting (e-mail verification is off)', async () => {
@@ -222,7 +229,10 @@ describe('requests', () => {
   it('blocks out-of-bound fields (claimsCount, promoted, expiry, disabled category, worker count)', async () => {
     await assertFails(post('client1', true, { claimsCount: 5 }))
     await assertFails(post('client1', true, { promoted: true }))
-    await assertFails(post('client1', true, { expiresAt: hours(24 * 30) }))
+    await assertFails(post('client1', true, { scheduledAt: hours(24 * 31), expiresAt: hours(24 * 31) })) // more than 30 days ahead
+    await assertFails(post('client1', true, { scheduledAt: hours(0.1), expiresAt: hours(0.1) })) // less than 30 minutes ahead
+    await assertFails(post('client1', true, { expiresAt: hours(24) })) // the request must stay open exactly until the appointment
+    await assertFails(post('client1', true, { description: 'Too short' }))
     await assertFails(post('client1', true, { categoryId: 'nope', matchKey: `nope|${CELL}` }))
     await assertFails(post('client1', true, { workersNeeded: 0 }))
     await assertFails(post('client1', true, { workersNeeded: 11 }))
@@ -251,18 +261,74 @@ describe('requests', () => {
   })
 })
 
-describe('private contact', () => {
-  it('is readable by the owner only until a worker accepts', async () => {
-    await assertSucceeds(getDoc(doc(ctx('client1').firestore(), 'requests/r1/private/contact')))
-    await assertFails(getDoc(doc(ctx('client2').firestore(), 'requests/r1/private/contact')))
-    await assertFails(getDoc(doc(ctx('w1').firestore(), 'requests/r1/private/contact')))
+describe('private location (the exact address)', () => {
+  const loc = (uid: string, id = 'r2') => getDoc(doc(ctx(uid).firestore(), `requests/${id}/private/location`))
+  it('is readable by the owner, never by other clients or workers who have not been agreed', async () => {
+    await assertSucceeds(loc('client1', 'r1'))
+    await assertFails(loc('client2', 'r1'))
+    await assertFails(loc('w1', 'r1')) // not even a matching worker, before accepting
+    await assertSucceeds(accept('w2'))
+    await assertFails(loc('w2', 'r1')) // accepted, but the client has not agreed yet
   })
-  it('is revealed to a worker after accepting, and hidden again after a cancellation', async () => {
-    await assertSucceeds(accept('w1'))
-    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'requests/r1/private/contact')))
-    await assertFails(getDoc(doc(ctx('w2').firestore(), 'requests/r1/private/contact')))
-    await assertSucceeds(cancel('w1', 'r1', 'w1'))
-    await assertFails(getDoc(doc(ctx('w1').firestore(), 'requests/r1/private/contact')))
+  it('opens for a worker only after the client agreed, and closes again after a cancellation', async () => {
+    await assertFails(loc('w1', 'r2')) // accepted, price not agreed
+    await assertSucceeds(loc('w1', 'r3')) // agreed
+    await assertFails(loc('w2', 'r3')) // another worker
+    await assertSucceeds(cancel('client1', 'r3', 'w1'))
+    await assertFails(loc('w1', 'r3'))
+  })
+  it('the old contact documents are never readable by a worker', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'requests/r3/private/contact'), { phone: '555', email: '', preferredContactMethod: 'phone' }) })
+    await assertFails(getDoc(doc(ctx('w1').firestore(), 'requests/r3/private/contact')))
+    await assertSucceeds(getDoc(doc(ctx('client1').firestore(), 'requests/r3/private/contact')))
+  })
+  it('refuses a phone number or a link inside the address or the landmark', async () => {
+    const db = ctx('client1').firestore()
+    await assertFails(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, landmark: 'call me 555 123 4567' }))
+    await assertFails(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, addressDetails: 'My place, whatsapp me please' }))
+    await assertSucceeds(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, addressDetails: '14 Oak Street, 2nd floor, door B' }))
+  })
+})
+
+describe('no contact details in free text', () => {
+  it('blocks phone numbers, emails, links and chat apps in a request', async () => {
+    await assertFails(post('client1', true, { description: 'Need a deep clean of 2 rooms, my number is 5551234567 so call anytime' }))
+    await assertFails(post('client1', true, { description: 'Need a deep clean of 2 rooms, my email is bob@example.com thanks a lot' }))
+    await assertFails(post('client1', true, { title: 'Clean, text me 555 123 4567' }))
+    await assertFails(post('client1', true, { description: 'Need a deep clean of 2 rooms, message me on WhatsApp or Telegram about it' }))
+    await assertSucceeds(post('client1'))
+  })
+  it('blocks them in a worker offer note and in a review', async () => {
+    await assertFails(accept('w1', 'r1', { note: 'Two hours, call 555-123-4567' }))
+    await assertSucceeds(accept('w1', 'r1', { note: 'Two hours of work, tools included' }))
+  })
+})
+
+describe('no-show (the client says the worker did not come)', () => {
+  const noShow = (id: string, over: Record<string, unknown> = {}) => {
+    const db = ctx('client1').firestore()
+    return runTransaction(db, async (tx) => {
+      const rref = doc(db, `requests/${id}`)
+      const r = (await tx.get(rref)).data() as { claimsCount: number; status: string }
+      tx.update(doc(db, `requests/${id}/claims/w1`), { status: 'cancelled', cancelledBy: 'client', cancelReason: 'Worker did not show up', cancelledAt: serverTimestamp(), cancelWasLate: false, noShow: true, ...over })
+      tx.update(rref, { claimsCount: r.claimsCount - 1, status: r.status === 'filled' ? 'open' : r.status, lastWorkerId: 'w1' })
+    })
+  }
+  it('works two hours after the appointment, frees the slot and marks the claim', async () => {
+    await assertSucceeds(noShow('r8'))
+    const c = await readDoc('requests/r8/claims/w1')
+    if (!c || c.noShow !== true || c.status !== 'cancelled') throw new Error('claim not marked')
+  })
+  it('is refused before the appointment has passed, with a different reason, or by the worker', async () => {
+    await assertFails(noShow('r9'))
+    await assertFails(noShow('r8', { cancelReason: 'Because I said so' }))
+    const db = ctx('w1').firestore()
+    await assertFails(runTransaction(db, async (tx) => {
+      const rref = doc(db, 'requests/r8')
+      const r = (await tx.get(rref)).data() as { claimsCount: number; status: string }
+      tx.update(doc(db, 'requests/r8/claims/w1'), { status: 'cancelled', cancelledBy: 'worker', cancelReason: 'Worker did not show up', cancelledAt: serverTimestamp(), cancelWasLate: false, noShow: true })
+      tx.update(rref, { claimsCount: r.claimsCount - 1, status: 'open', lastWorkerId: 'w1' })
+    }))
   })
 })
 
@@ -508,22 +574,11 @@ describe('notifications', () => {
 })
 
 describe('chat', () => {
-  const thread = { requestId: 'r2', workerId: 'w1', clientId: 'client1', blockedBy: '', reported: false }
-  it('is denied while chatEnabled is false', async () => {
+  it('does not exist: clients and workers can never message each other', async () => {
     const db = ctx('client1').firestore()
-    await assertFails(setDoc(doc(db, 'threads/r2_w1'), { ...thread, createdAt: serverTimestamp() }))
-  })
-  it('works for participants only when enabled, and respects blocking', async () => {
-    await env.withSecurityRulesDisabled(async (c) => {
-      await setDoc(doc(c.firestore(), 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, revealContactOnClaim: true, chatEnabled: true })
-    })
-    const client = ctx('client1').firestore()
-    await assertSucceeds(setDoc(doc(client, 'threads/r2_w1'), { ...thread, createdAt: serverTimestamp() }))
-    await assertSucceeds(setDoc(doc(client, 'threads/r2_w1/messages/m1'), { senderId: 'client1', text: 'Hi', createdAt: serverTimestamp() }))
-    await assertFails(setDoc(doc(ctx('w2').firestore(), 'threads/r2_w1/messages/m2'), { senderId: 'w2', text: 'Hi', createdAt: serverTimestamp() }))
-    await assertSucceeds(updateDoc(doc(client, 'threads/r2_w1'), { blockedBy: 'client1' }))
-    await assertFails(setDoc(doc(client, 'threads/r2_w1/messages/m3'), { senderId: 'client1', text: 'Hi again', createdAt: serverTimestamp() }))
-    await assertFails(getDoc(doc(ctx('admin1').firestore(), 'threads/r2_w1/messages/m1')))
+    await assertFails(setDoc(doc(db, 'threads/r2_w1'), { requestId: 'r2', workerId: 'w1', clientId: 'client1', blockedBy: '', reported: false, createdAt: serverTimestamp() }))
+    await assertFails(setDoc(doc(db, 'threads/r2_w1/messages/m1'), { senderId: 'client1', text: 'Hi', createdAt: serverTimestamp() }))
+    await assertFails(getDoc(doc(ctx('admin1').firestore(), 'threads/r2_w1')))
   })
 })
 
@@ -572,11 +627,11 @@ describe('invitations (invite program)', () => {
   })
   it('lets only an admin approve or reject, and only while pending', async () => {
     await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'referrals/newbie'), { inviterId: inviter, inviteeRole: 'client', status: 'pending', createdAt: Timestamp.now() }) })
-    const reward = { status: 'rewarded', adminId: 'admin1', rewardedAt: serverTimestamp(), inviterPct: 50, inviteePct: 25, days: 90 }
+    const reward = { status: 'rewarded', adminId: 'admin1', rewardedAt: serverTimestamp(), freeJobs: 3 }
     await assertFails(updateDoc(doc(ctx(inviter).firestore(), 'referrals/newbie'), reward))
     await assertFails(updateDoc(doc(ctx('newbie').firestore(), 'referrals/newbie'), { status: 'rewarded' }))
     const admin = ctx('admin1').firestore()
-    await assertFails(updateDoc(doc(admin, 'referrals/newbie'), { ...reward, inviterPct: 150 }))
+    await assertFails(updateDoc(doc(admin, 'referrals/newbie'), { ...reward, freeJobs: 5000 }))
     await assertSucceeds(updateDoc(doc(admin, 'referrals/newbie'), reward))
     await assertFails(updateDoc(doc(admin, 'referrals/newbie'), { status: 'rejected', adminId: 'admin1' })) // already decided
     await assertFails(deleteDoc(doc(admin, 'referrals/newbie')))
@@ -588,7 +643,7 @@ describe('invitations (invite program)', () => {
 describe('plans: counters, pause, packages, invoices', () => {
   const FREE = 2
   const setFees = (on: boolean) => env.withSecurityRulesDisabled(async (c) => {
-    await setDoc(doc(c.firestore(), 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, revealContactOnClaim: true, chatEnabled: false, disputeAfterReopens: 2, feesEnabled: on, freeJobsWorker: FREE, freeJobsClient: FREE })
+    await setDoc(doc(c.firestore(), 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, disputeAfterReopens: 2, feesEnabled: on, freeJobsWorker: FREE, freeJobsClient: FREE })
   })
   const setBilling = (uid: string, data: object) => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), `billing/${uid}`), data) })
   const bdoc = (c: ReturnType<typeof ctx>, uid: string) => doc(c.firestore(), `billing/${uid}`)

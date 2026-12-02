@@ -4,6 +4,8 @@ import type { RequestDoc } from '../lib/types'
 
 export const URGENCY: Record<string, string> = { asap: 'As soon as possible', this_week: 'This week', flexible: 'Flexible' }
 export const STATUS: Record<string, string> = { open: 'Open', filled: 'All workers found', closed: 'Closed', expired: 'Expired', removed: 'Removed' }
+/** "Sat, Dec 5, 9:30 AM" in the viewer's own time zone. */
+export const formatWhen = (ts: { toDate(): Date } | null | undefined): string => (ts ? ts.toDate().toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 export const urgencyTone = (u: string) => (u === 'asap' ? 'y' : undefined)
 
 export default function RequestCard({ r, distanceMiles, children }: { r: RequestDoc; distanceMiles?: number; children?: ReactNode }) {
@@ -17,7 +19,7 @@ export default function RequestCard({ r, distanceMiles, children }: { r: Request
       </div>
       <p className="mt-2 whitespace-pre-line text-sm">{r.description}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <Pill tone={urgencyTone(r.urgency)}>{URGENCY[r.urgency] ?? r.urgency}</Pill>
+        {r.scheduledAt ? <Pill tone={urgencyTone(r.urgency)}>{formatWhen(r.scheduledAt)}</Pill> : <Pill tone={urgencyTone(r.urgency)}>{URGENCY[r.urgency] ?? r.urgency}</Pill>}
         {r.budgetRange && <span className="text-mu">Budget: {r.budgetRange}</span>}
         <Pill tone={r.status === 'open' ? 'g' : undefined}>{STATUS[r.status] ?? r.status}</Pill>
         <span className="text-mu">Workers: {r.claimsCount} of {r.workersNeeded ?? 1}</span>

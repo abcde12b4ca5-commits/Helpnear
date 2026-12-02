@@ -32,7 +32,8 @@ function fakeFirestore(opts: { config?: Record<string, unknown>; queries?: Recor
     if (url.endsWith(':runQuery')) {
       const q = body.structuredQuery
       const coll = q.from[0].collectionId as string
-      const key = coll === 'claims' ? `claims:${q.where.compositeFilter.filters[0].fieldFilter.value.stringValue}` : `${coll}:${q.where.fieldFilter.value.stringValue}`
+      const first = q.where.compositeFilter ? q.where.compositeFilter.filters[0].fieldFilter : q.where.fieldFilter
+      const key = `${coll}:${first.value.stringValue}`
       return Response.json((opts.queries?.[key] ?? []).length ? opts.queries![key] : [{ readTime: 'x' }])
     }
     if (method === 'GET') {
@@ -173,6 +174,73 @@ describe('fair-use rules (scheduled)', () => {
     const patch = calls.find((c) => c.method === 'PATCH' && c.url.includes('/users/W1?'))!
     expect(patch.body.fields.needsReview.booleanValue).toBe(true)
     expect(patch.body.fields.frozenUntil).toBeUndefined()
+  })
+
+  it('records a no-show strike for the worker and freezes the account after two (30 days by default)', async () => {
+    const noShow = claim('R1', 'W1', { status: s('cancelled'), cancelledBy: s('client'), cancelWasLate: b(false), noShow: b(true), cancelledAt: t(NOW - 3_600_000) })
+    const calls = fakeFirestore({
+      queries: {
+        'claims:cancelled': [noShow],
+        'strikes:W1': [
+          { document: { name: `${D}/strikes/a`, fields: { type: s('no_show'), createdAt: t(NOW - 10 * 86_400_000) } } },
+          { document: { name: `${D}/strikes/b`, fields: { type: s('no_show'), createdAt: t(NOW) } } },
+        ],
+      },
+      docs: { 'users/W1': { name: `${D}/users/W1`, fields: { status: s('active') } } },
+    })
+    const res = await runPolicy(env(), NOW)
+    expect(res.noShows).toBe(1)
+    expect(res.frozen).toBe(1)
+    const strike = calls.find((c) => c.url.includes('strikes?documentId=R1_W1_noshow'))!
+    expect(strike.body.fields.type.stringValue).toBe('no_show')
+    expect(strike.body.fields.role.stringValue).toBe('worker')
+    const freeze = calls.find((c) => c.method === 'PATCH' && c.url.includes('/users/W1?'))!
+    expect(Date.parse(freeze.body.fields.frozenUntil.timestampValue)).toBe(NOW + 30 * 86_400_000)
+  })
+
+  it('one no-show alone does not freeze (the limit is editable in Admin > Settings)', async () => {
+    const noShow = claim('R1', 'W1', { status: s('cancelled'), cancelledBy: s('client'), cancelWasLate: b(false), noShow: b(true), cancelledAt: t(NOW - 3_600_000) })
+    const calls = fakeFirestore({
+      queries: { 'claims:cancelled': [noShow], 'strikes:W1': [{ document: { name: `${D}/strikes/b`, fields: { type: s('no_show'), createdAt: t(NOW) } } }] },
+      docs: { 'users/W1': { name: `${D}/users/W1`, fields: { status: s('active') } } },
+    })
+    const res = await runPolicy(env(), NOW)
+    expect(res.noShows).toBe(1)
+    expect(res.frozen).toBe(0)
+    expect(calls.some((c) => c.method === 'PATCH' && c.url.includes('/users/W1?'))).toBe(false)
+  })
+
+  it('gives the inviter free jobs when the invited client\'s first job is confirmed (one atomic commit)', async () => {
+    const i = (n: number) => ({ integerValue: String(n) })
+    const referral = { document: { name: `${D}/referrals/C2`, updateTime: '2026-11-09T00:00:00.7Z', fields: { inviterId: s('U1'), inviteeRole: s('client'), status: s('pending') } } }
+    const confirmed = claim('R9', 'W9', { status: s('confirmed'), clientId: s('C2') })
+    const calls = fakeFirestore({
+      config: { referralEnabled: b(true), referralFreeJobs: i(3) },
+      queries: { 'referrals:pending': [referral], 'claims:C2': [confirmed] },
+      docs: {
+        'users/U1': { name: `${D}/users/U1`, fields: { role: s('client') } },
+        'billing/U1': { name: `${D}/billing/U1`, updateTime: '2026-11-09T00:00:01Z', fields: { cBought: i(1), cCount: i(0), wBought: i(0), wCount: i(0) } },
+      },
+    })
+    const res = await runPolicy(env(), NOW)
+    expect(res.referralsRewarded).toBe(1)
+    const commit = calls.find((c) => c.url.endsWith(':commit') && JSON.stringify(c.body).includes('freeJobs'))!
+    const [ref, bill] = commit.body.writes
+    expect(ref.update.fields.status.stringValue).toBe('rewarded')
+    expect(ref.update.fields.freeJobs.integerValue).toBe('3')
+    expect(ref.currentDocument.updateTime).toBe('2026-11-09T00:00:00.7Z')
+    expect(bill.update.fields.cBought.integerValue).toBe('4')
+    expect(calls.some((c) => c.url.includes('notifications/U1/items?documentId='))).toBe(true)
+  })
+
+  it('does not reward before the invited client has a confirmed job, or when the program is off', async () => {
+    const referral = { document: { name: `${D}/referrals/C2`, updateTime: 'x', fields: { inviterId: s('U1'), inviteeRole: s('client'), status: s('pending') } } }
+    const on = fakeFirestore({ config: { referralEnabled: b(true) }, queries: { 'referrals:pending': [referral] } }) // no confirmed claim for C2
+    expect((await runPolicy(env(), NOW)).referralsRewarded).toBe(0)
+    expect(on.some((c) => c.url.endsWith(':commit'))).toBe(false)
+    const off = fakeFirestore({ queries: { 'referrals:pending': [referral], 'claims:C2': [claim('R9', 'W9', { status: s('confirmed') })] } })
+    expect((await runPolicy(env(), NOW)).referralsRewarded).toBe(0)
+    expect(off.some((c) => c.url.endsWith(':commit'))).toBe(false)
   })
 
   it('repeating a run does not duplicate strikes (fixed ids answer 409)', async () => {

@@ -467,3 +467,8 @@ button.ax-kpi:hover { border-color: rgba(127, 168, 234, .55); transform: transla
 .ux-freeze { grid-column: 1 / -1; display: flex; align-items: stretch; gap: .5rem; }
 .ux-freeze .hn-btn-ghost { flex: 1; }
 @media (max-width: 75rem) { .ux-split { grid-template-columns: 1fr; } .ux-ins { position: static; } }
+
+/* ---- map (Leaflet) ---- */
+.hn-map { height: 18rem; width: 100%; border-radius: 1rem; border: 1px solid var(--ln, #ddd); overflow: hidden; z-index: 0; }
+.hn-pin span { display: block; width: 28px; height: 28px; background: var(--ye, #f5b800); border: 3px solid #1b1b1b; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.leaflet-container { font: inherit; }

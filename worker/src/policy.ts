@@ -15,13 +15,19 @@ export interface PolicyConfig {
   noResponseHours: number
   noResponseStrikes: boolean
   autoConfirmDays: number
+  noShowFreezeAt: number
+  noShowFreezeDays: number
+  noShowWindowDays: number
+  referralEnabled: boolean
+  referralFreeJobs: number
+  referralMaxPerUser: number
 }
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
-const COUNTED = ['late_cancel', 'no_response', 'dispute'] // 'warning' and 'conduct' belong to the admin's own ladder
+const COUNTED = ['late_cancel', 'no_response', 'dispute'] // 'warning' and 'conduct' belong to the admin's own ladder; 'no_show' has its own limit (noShowFreezeAt)
 
-export interface PolicyResult { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; stoppedEarly: boolean }
+export interface PolicyResult { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; stoppedEarly: boolean }
 
 interface Doc { name: string; updateTime?: string; fields?: FsFields }
 class BudgetExceeded extends Error {}
@@ -44,7 +50,7 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
     used++
     return fsFetch(sa, url, init)
   }
-  const result: PolicyResult = { autoConfirmed: 0, released: 0, strikes: 0, frozen: 0, flagged: 0, stoppedEarly: false }
+  const result: PolicyResult = { autoConfirmed: 0, released: 0, strikes: 0, frozen: 0, flagged: 0, noShows: 0, referralsRewarded: 0, stoppedEarly: false }
 
   const getDoc = async (path: string): Promise<Doc | null> => {
     const res = await call(`${base}/${path}`)
@@ -85,9 +91,12 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
       workerFreezeAt: fsNum(f, 'workerFreezeAt', 2), workerReviewAt: fsNum(f, 'workerReviewAt', 4), freezeDays: fsNum(f, 'freezeDays', 7),
       noResponseHours: fsNum(f, 'noResponseHours', 48), noResponseStrikes: f?.noResponseStrikes ? fsBool(f, 'noResponseStrikes') : true,
       autoConfirmDays: fsNum(f, 'autoConfirmDays', 7),
+      noShowFreezeAt: fsNum(f, 'noShowFreezeAt', 2), noShowFreezeDays: fsNum(f, 'noShowFreezeDays', 30), noShowWindowDays: fsNum(f, 'noShowWindowDays', 180),
+      referralEnabled: f?.referralEnabled ? fsBool(f, 'referralEnabled') : false, referralFreeJobs: fsNum(f, 'referralFreeJobs', 3), referralMaxPerUser: fsNum(f, 'referralMaxPerUser', 10),
     }
     if (!cfg.autoRulesEnabled) return { ...result, disabled: true }
     const touched = new Map<string, 'client' | 'worker'>()
+    const noShowUsers = new Set<string>()
 
     // 1) A job marked done and ignored by the client is confirmed automatically (protects the worker).
     for (const d of await claims([eq('status', 'done'), cmp('doneAt', 'LESS_THAN_OR_EQUAL', now - cfg.autoConfirmDays * DAY)], 'doneAt', maxItems)) {
@@ -159,25 +168,37 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
           userId: str(userId), role: str(by), type: str('late_cancel'), requestId: str(ids[0]), note: str('Cancelled after the price was agreed'), createdAt: ts(now), by: str('system'),
         })) { result.strikes++; touched.set(userId, by) }
       }
+      // The client reported that the agreed worker did not come: a no-show strike (the rules only allow it after the appointment + waiting time).
+      if (ids && fsBool(d.fields, 'noShow') && by === 'client') {
+        if (await create('strikes', `${ids[0]}_${ids[1]}_noshow`, {
+          userId: str(ids[1]), role: str('worker'), type: str('no_show'), requestId: str(ids[0]), note: str('Did not show up at the appointment'), createdAt: ts(now), by: str('system'),
+        })) { result.strikes++; result.noShows++; touched.set(ids[1], 'worker'); noShowUsers.add(ids[1]) }
+      }
       lastTs = Math.max(lastTs, at)
     }
     if (lastTs > 0) await patch(`projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/meta/cron`, { lastCancelScan: ts(lastTs + 1) })
 
     // 4) Users who got a new strike: freeze or flag for review when they reach the limits (set in Admin > Settings).
+    //    No-shows have their own limit: noShowFreezeAt of them inside noShowWindowDays freezes the worker for noShowFreezeDays.
     let evaluated = 0
     for (const [userId, role] of touched) {
       if (evaluated++ >= maxItems) break
       const strikes = await query({ from: [{ collectionId: 'strikes' }], where: eq('userId', userId), limit: 100 })
       const count = strikes.filter((s) => COUNTED.includes(fsString(s.fields, 'type')) && fsTime(s.fields, 'createdAt') >= now - cfg.penaltyWindowDays * DAY).length
+      const noShows = strikes.filter((s) => fsString(s.fields, 'type') === 'no_show' && fsTime(s.fields, 'createdAt') >= now - cfg.noShowWindowDays * DAY).length
       const freezeAt = role === 'client' ? cfg.clientFreezeAt : cfg.workerFreezeAt
       const reviewAt = role === 'client' ? cfg.clientReviewAt : cfg.workerReviewAt
-      if (count < freezeAt) continue
+      const byNoShow = noShowUsers.has(userId) && noShows >= cfg.noShowFreezeAt
+      if (count < freezeAt && !byNoShow) continue
       const user = await getDoc(`users/${userId}`)
       if (!user?.fields) continue
-      const reason = `${count} strikes in ${cfg.penaltyWindowDays} days (late cancellations or no response)`
+      const days = byNoShow ? cfg.noShowFreezeDays : cfg.freezeDays
+      const reason = byNoShow ? `${noShows} no-shows in ${cfg.noShowWindowDays} days (did not come to the appointment)` : `${count} strikes in ${cfg.penaltyWindowDays} days (late cancellations or no response)`
       const fields: FsFields = {}
-      if (fsTime(user.fields, 'frozenUntil') <= now) {
-        Object.assign(fields, { frozenUntil: ts(now + cfg.freezeDays * DAY), frozenReason: str(reason) })
+      const target = now + days * DAY
+      const frozenUntil = fsTime(user.fields, 'frozenUntil')
+      if (byNoShow ? frozenUntil < target - DAY : frozenUntil <= now) {
+        Object.assign(fields, { frozenUntil: ts(target), frozenReason: str(reason) })
         result.frozen++
       }
       if (count >= reviewAt && !fsBool(user.fields, 'needsReview')) {
@@ -188,8 +209,45 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
       await patch(user.name, fields)
       if (fields.frozenUntil) await create(`notifications/${userId}/items`, `freeze_${userId}_${Math.floor(now / DAY)}`, {
         type: str('system'), requestId: str('account'), fromId: str('system'), createdAt: ts(now), read: { booleanValue: false },
-        message: str(`Your account is limited for ${cfg.freezeDays} days: ${reason}.`.slice(0, 140)),
+        message: str(`Your account is limited for ${days} days: ${reason}.`.slice(0, 140)),
       } as FsFields)
+    }
+
+    // 5) Invite reward: when an invited CLIENT gets a first job confirmed, the inviter receives free jobs (the number is set in Admin > Settings).
+    //    One atomic commit moves the invitation to "rewarded" (with an update-time check, so it can never be paid twice) and adds the jobs to the
+    //    inviter's counter: bought jobs for a client (cBought) or a worker (wBought), the same counter plans use.
+    if (cfg.referralEnabled && cfg.referralFreeJobs > 0) {
+      for (const r of await query({ from: [{ collectionId: 'referrals' }], where: eq('status', 'pending'), limit: maxItems })) {
+        const inviteeId = r.name.split('/').pop() ?? ''
+        const inviterId = fsString(r.fields, 'inviterId')
+        if (!inviteeId || !inviterId || fsString(r.fields, 'inviteeRole') !== 'client') continue
+        const first = await query({
+          from: [{ collectionId: 'claims', allDescendants: true }],
+          where: { compositeFilter: { op: 'AND', filters: [eq('clientId', inviteeId), eq('status', 'confirmed')] } }, limit: 1,
+        })
+        if (first.length === 0) continue
+        const already = await query({ from: [{ collectionId: 'referrals' }], where: { compositeFilter: { op: 'AND', filters: [eq('inviterId', inviterId), eq('status', 'rewarded')] } }, limit: cfg.referralMaxPerUser })
+        if (already.length >= cfg.referralMaxPerUser) { await patch(r.name, { status: str('rejected'), adminId: str('system') }, r.updateTime); continue }
+        const inviter = await getDoc(`users/${inviterId}`)
+        if (!inviter?.fields) continue
+        const field = fsString(inviter.fields, 'role') === 'worker' ? 'wBought' : 'cBought'
+        const bill = await getDoc(`billing/${inviterId}`)
+        const billName = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/billing/${inviterId}`
+        const billWrite = bill?.fields
+          ? { update: { name: bill.name, fields: { [field]: int(fsNum(bill.fields, field) + cfg.referralFreeJobs) } }, updateMask: { fieldPaths: [field] }, currentDocument: { updateTime: bill.updateTime } }
+          : { update: { name: billName, fields: { wCount: int(0), wBought: int(field === 'wBought' ? cfg.referralFreeJobs : 0), wKey: str(''), cCount: int(0), cBought: int(field === 'cBought' ? cfg.referralFreeJobs : 0), cKey: str('') } }, currentDocument: { exists: false } }
+        const res = await call(`${base}:commit`, {
+          method: 'POST',
+          body: JSON.stringify({ writes: [
+            { update: { name: r.name, fields: { status: str('rewarded'), adminId: str('system'), rewardedAt: ts(now), freeJobs: int(cfg.referralFreeJobs) } },
+              updateMask: { fieldPaths: ['status', 'adminId', 'rewardedAt', 'freeJobs'] }, currentDocument: { updateTime: r.updateTime } },
+            billWrite,
+          ] }),
+        })
+        if (!res.ok) continue // an admin or another run changed it meanwhile: try again next run
+        result.referralsRewarded++
+        await notify(inviterId, `referral-${inviteeId.slice(0, 12)}`, 'refreward', `Your invited friend's first job was confirmed. ${cfg.referralFreeJobs} free job${cfg.referralFreeJobs === 1 ? '' : 's'} added to your account.`)
+      }
     }
   } catch (e) {
     if (!(e instanceof BudgetExceeded)) throw e

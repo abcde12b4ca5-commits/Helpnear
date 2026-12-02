@@ -7,7 +7,7 @@ export default function InviteCard() {
   if (!cfg?.referralEnabled) return null
   return (
     <p className="rounded-xl border border-ln p-3 text-sm" role="note">
-      <strong>Invite a friend, you both save.</strong> You get {cfg.referralInviterPct}% off future platform fees and your friend gets {cfg.referralInviteePct}%. <Link to="/invite" className="font-bold underline">Get your invite link</Link>
+      <strong>Invite a new client, get {cfg.referralFreeJobs} free job{cfg.referralFreeJobs === 1 ? '' : 's'}.</strong> You earn them automatically when your friend's first job is confirmed. <Link to="/invite" className="font-bold underline">Get your invite link</Link>
     </p>
   )
 }

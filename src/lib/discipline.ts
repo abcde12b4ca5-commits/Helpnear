@@ -107,7 +107,7 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
   })
 }
 
-export interface PolicyRun { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; stoppedEarly: boolean }
+export interface PolicyRun { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows?: number; referralsRewarded?: number; stoppedEarly: boolean }
 
 /** Runs the fair-use rules now (the same code the schedule runs). Needs the edge worker (VITE_WORKER_URL) and an admin account. */
 export async function runPolicyNow(): Promise<PolicyRun> {

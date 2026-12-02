@@ -51,9 +51,9 @@ export default function Invite() {
           <section className={`${card} space-y-2`} aria-label="How it works">
             <h2 className="text-lg">How it works</h2>
             <ol className="list-decimal space-y-1 pl-5 text-sm">
-              <li>Send your link to a client who needs help at home, or to a worker looking for jobs.</li>
+              <li>Send your link to someone who needs help at home (a new client).</li>
               <li>They sign up with your link.</li>
-              <li>After their first job is confirmed and we review it, <strong>you get {cfg.referralInviterPct}% off</strong> and <strong>they get {cfg.referralInviteePct}% off</strong> platform fees for {cfg.referralRewardDays} days once fees start.</li>
+              <li>When their first job is confirmed, <strong>you automatically get {cfg.referralFreeJobs} free job{cfg.referralFreeJobs === 1 ? '' : 's'}</strong> added to your account.</li>
             </ol>
           </section>
 
@@ -67,7 +67,7 @@ export default function Invite() {
                 </p>
                 {rewarded.length > 0 && (
                   <ul className="space-y-1 text-sm">
-                    {rewarded.map((r) => <li key={r.id}>{r.inviterPct}% off platform fees for {r.days} days once fees start (approved {date(r.rewardedAt)}).</li>)}
+                    {rewarded.map((r) => <li key={r.id}>{r.freeJobs ?? 0} free job{r.freeJobs === 1 ? '' : 's'} added ({date(r.rewardedAt)}).</li>)}
                   </ul>
                 )}
               </>
@@ -78,14 +78,14 @@ export default function Invite() {
 
       {invitation && (
         <section className={`${card} text-sm`} aria-label="Your invitation" role="note">
-          {invitation.status === 'pending' && <>You were invited to Helpnear. After your first job is confirmed and reviewed, you get {cfg.referralInviteePct}% off platform fees for {cfg.referralRewardDays} days once fees start.</>}
-          {invitation.status === 'rewarded' && <>You earned {invitation.inviteePct}% off platform fees for {invitation.days} days once fees start (approved {date(invitation.rewardedAt)}).</>}
+          {invitation.status === 'pending' && <>You were invited to Helpnear by a friend. Post your first job: when it is confirmed, your friend earns {cfg.referralFreeJobs} free job{cfg.referralFreeJobs === 1 ? '' : 's'}.</>}
+          {invitation.status === 'rewarded' && <>Thank you! Your friend earned their free jobs ({date(invitation.rewardedAt)}).</>}
           {invitation.status === 'rejected' && <>Your invitation was not eligible for a reward.</>}
         </section>
       )}
 
       <p className="text-xs text-mu">
-        Rewards are discounts on future platform fees. They have no cash value, cannot be transferred, and start only when fees are switched on. Helpnear currently charges no platform fee. Rewards are approved by our team after review; we may refuse or cancel rewards for self-invites, duplicate or fake accounts, or misuse.
+        Rewards are free jobs on your Helpnear account. They have no cash value and cannot be transferred. Only new clients count, and only after their first job is confirmed. We may refuse or cancel rewards for self-invites, duplicate or fake accounts, or misuse.
       </p>
     </div>
   )

@@ -40,9 +40,7 @@ describe('invite links', () => {
 describe('program defaults', () => {
   it('is switched off until an admin turns it on, with sane limits', () => {
     expect(DEFAULT_CONFIG.referralEnabled).toBe(false)
-    expect(DEFAULT_CONFIG.referralInviterPct).toBeLessThanOrEqual(100)
-    expect(DEFAULT_CONFIG.referralInviteePct).toBeLessThanOrEqual(100)
-    expect(DEFAULT_CONFIG.referralRewardDays).toBeGreaterThan(0)
+    expect(DEFAULT_CONFIG.referralFreeJobs).toBeGreaterThan(0)
     expect(DEFAULT_CONFIG.referralMaxPerUser).toBeGreaterThan(0)
   })
 })

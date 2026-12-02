@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, increment, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { auth, db } from './firebase'
 import { adminWrite } from './admin'
 import { DEFAULT_CONFIG, getAppConfig } from './catalog'
@@ -57,12 +57,26 @@ export async function listReferrals(status: ReferralDoc['status']): Promise<Refe
   const s = await getDocs(query(collection(db, 'referrals'), where('status', '==', status), limit(100)))
   return s.docs.map(withId).sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis())
 }
-/** Admin: approve (freezes today's percentages and days into the document) or reject. */
-export function decideReferral(adminId: string, id: string, approve: false | Pick<AppConfig, 'referralInviterPct' | 'referralInviteePct' | 'referralRewardDays'>) {
+/** Admin: approve by hand (the scheduled worker normally does this by itself after the invited client's first confirmed job) or reject.
+ *  Approving gives the inviter `freeJobs` extra free jobs: the same counter that plans use (cBought for a client, wBought for a worker). */
+export async function decideReferral(adminId: string, id: string, approve: false | { freeJobs: number }) {
+  let field: 'cBought' | 'wBought' = 'cBought'
+  let hasBilling = false
+  let inviterId = ''
+  if (approve) {
+    const ref = await getDoc(doc(db, `referrals/${id}`))
+    inviterId = (ref.data() as { inviterId?: string } | undefined)?.inviterId ?? ''
+    const [u, b] = await Promise.all([getDoc(doc(db, `users/${inviterId}`)), getDoc(doc(db, `billing/${inviterId}`))])
+    field = (u.data() as { role?: Role } | undefined)?.role === 'worker' ? 'wBought' : 'cBought'
+    hasBilling = b.exists()
+  }
   return adminWrite(adminId, approve ? 'referral-reward' : 'referral-reject', `referrals/${id}`, (b) => {
-    b.update(doc(db, `referrals/${id}`), approve
-      ? { status: 'rewarded', adminId, rewardedAt: serverTimestamp(), inviterPct: approve.referralInviterPct, inviteePct: approve.referralInviteePct, days: approve.referralRewardDays }
-      : { status: 'rejected', adminId })
+    if (!approve) { b.update(doc(db, `referrals/${id}`), { status: 'rejected', adminId }); return }
+    b.update(doc(db, `referrals/${id}`), { status: 'rewarded', adminId, rewardedAt: serverTimestamp(), freeJobs: approve.freeJobs })
+    if (approve.freeJobs > 0) {
+      if (hasBilling) b.update(doc(db, `billing/${inviterId}`), { [field]: increment(approve.freeJobs) })
+      else b.set(doc(db, `billing/${inviterId}`), { wCount: 0, wBought: field === 'wBought' ? approve.freeJobs : 0, wKey: '', cCount: 0, cBought: field === 'cBought' ? approve.freeJobs : 0, cKey: '' })
+    }
   })
 }
 

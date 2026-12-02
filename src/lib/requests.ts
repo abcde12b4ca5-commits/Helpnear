@@ -28,7 +28,7 @@ import { BillingPausedError, getBilling, isPaused, readBilling, writeAccept, wri
 import { haversineMiles, placeKey } from './geo'
 import { sendNotification } from './notifications'
 import { notifyAdmin, notifyEvent, notifyNewRequest } from './push'
-import type { ClaimDoc, ClaimStatus, ContactDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
+import type { ClaimDoc, ClaimStatus, LocationDoc, PhotosDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
 
 export const PAGE_SIZE = 20
 export type Cursor = QueryDocumentSnapshot<DocumentData> | null
@@ -44,6 +44,8 @@ export interface PositionInput {
   workersNeeded: number
   title: string
   description: string
+  /** Up to two compressed photos (data URLs), see lib/photos.ts. */
+  images: string[]
 }
 
 export interface NewRequestInput {
@@ -56,7 +58,10 @@ export interface NewRequestInput {
   cell: string
   urgency: Urgency
   budgetRange: string
-  contact: ContactDoc
+  /** When the client wants the work done. The request stays open for workers until then. */
+  scheduledAt: Date
+  /** Exact place (pin + address details + landmark). Kept in a private document, shown only to the client and the worker the client agrees to. */
+  location: LocationDoc
   /** 1 to 5 positions. Same job for several people = one position with workersNeeded > 1. Different jobs = several positions. */
   positions: PositionInput[]
 }
@@ -75,24 +80,28 @@ export async function createRequests(input: NewRequestInput): Promise<string[]> 
   const config = await getAppConfig()
   // Plans: a client who used up the free jobs and every plan must buy one first. The rules enforce this too; this gives a clear message.
   if (config.feesEnabled && isPaused(config, await getBilling(input.clientId), 'client')) throw new BillingPausedError('client')
-  const hours = Math.min(config.requestExpiryHours, 160) // stays under the 7-day rules cap even with clock skew
   const groupId = doc(collection(db, 'requests')).id // 20 letters and digits
-  const { contact, positions, ...shared } = input
+  const { location, positions, scheduledAt, ...shared } = input
+  // The request stays open until the appointment, so workers can accept any time before it.
+  const when = Timestamp.fromDate(scheduledAt)
   const batch = writeBatch(db)
   batch.set(doc(db, `rate/${input.clientId}`), { lastPostAt: serverTimestamp(), groupId })
   const ids = positions.map((p, i) => {
     const ref = doc(db, `requests/${groupId}-${i}`)
+    const { images, ...position } = p
     batch.set(ref, {
-      ...shared, ...p,
+      ...shared, ...position,
       groupId, groupSize: positions.length,
       status: 'open',
       claimsCount: 0,
       matchKey: `${p.categoryId}|${input.cell}`,
       createdAt: serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(Date.now() + hours * 3600_000),
+      scheduledAt: when,
+      expiresAt: when,
       promoted: false,
     })
-    batch.set(doc(db, `requests/${ref.id}/private/contact`), contact)
+    batch.set(doc(db, `requests/${ref.id}/private/location`), location)
+    if (images.length > 0) batch.set(doc(db, `requests/${ref.id}/private/photos`), { images })
     return ref.id
   })
   await batch.commit()
@@ -201,6 +210,7 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
       tx.set(claimRef(requestId, workerId), {
         workerId, requestId, clientId: r.clientId, categoryId: r.categoryId, categoryName: r.categoryName, title: r.title, workerName,
         status: 'accepted', clientAgreed: false, quotedCents, note, createdAt: serverTimestamp(),
+        ...(r.scheduledAt ? { scheduledAt: r.scheduledAt } : {}),
         ...(counting ? { billCounted: true } : {}),
       })
       if (counting && wb && cb) {
@@ -286,7 +296,7 @@ export async function openDispute(c: ClaimDoc, by: 'worker' | 'client', reason: 
 
 /** Either side cancels before the job is marked done. Frees the worker slot so another worker can accept.
  *  A counted job is taken back out of both people's commission counters in the same transaction. */
-export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: string): Promise<void> {
+export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: string, noShow = false): Promise<void> {
   await runTransaction(db, async (tx) => {
     const reqRef = doc(db, `requests/${c.requestId}`)
     const [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(c.requestId, c.workerId))])
@@ -297,7 +307,9 @@ export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: 
     const counted = cur.billCounted === true
     const [wb, cb] = counted ? await Promise.all([readBilling(tx, cur.workerId), readBilling(tx, cur.clientId)]) : [null, null]
     // cancelWasLate: the client had already agreed, so this cancellation counts as a strike (applied by the scheduled worker)
-    tx.update(claimRef(c.requestId, c.workerId), { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: cur.clientAgreed === true })
+    tx.update(claimRef(c.requestId, c.workerId), noShow
+      ? { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: false, noShow: true }
+      : { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: cur.clientAgreed === true })
     tx.update(reqRef, { claimsCount: Math.max(0, r.claimsCount - 1), status: r.status === 'filled' ? 'open' : r.status, lastWorkerId: c.workerId })
     if (counted && wb && cb) {
       writeCancel(tx, cur.workerId, 'worker', wb, c.requestId, c.workerId)
@@ -307,7 +319,7 @@ export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: 
   const toWorker = by === 'client'
   await sendNotification({
     toId: toWorker ? c.workerId : c.clientId, fromId: toWorker ? c.clientId : c.workerId, workerId: c.workerId, requestId: c.requestId,
-    type: toWorker ? 'cancelled_by_client' : 'cancelled_by_worker', message: `The ${by} cancelled: ${c.title}.`,
+    type: toWorker ? 'cancelled_by_client' : 'cancelled_by_worker', message: noShow ? `The client reported that you did not show up: ${c.title}.` : `The ${by} cancelled: ${c.title}.`,
   })
   void notifyEvent(toWorker ? 'cancelled_by_client' : 'cancelled_by_worker', c.requestId, toWorker ? c.workerId : undefined)
 }
@@ -360,8 +372,27 @@ export async function getClientStats(uid: string): Promise<Stats> {
   return { ...s, requests: r.data().n }
 }
 
-export async function getContact(requestId: string): Promise<ContactDoc> {
-  const snap = await getDoc(doc(db, `requests/${requestId}/private/contact`))
-  if (!snap.exists()) throw new Error('Contact details are not available.')
-  return snap.data() as ContactDoc
+/** Hours after the appointment before the client may press "the worker did not come". */
+export const NO_SHOW_REASON = 'Worker did not show up'
+export const noShowOpensAt = (c: ClaimDoc, afterHours: number): number | null => (c.scheduledAt ? c.scheduledAt.toMillis() + afterHours * 3600_000 : null)
+
+/** The client says the agreed worker did not come. Only possible after the appointment plus the waiting time (the rules check it too).
+ *  The slot is freed so another worker can accept, and the worker gets a no-show strike (two of them freeze the account, see Admin > Settings). */
+export async function reportNoShow(c: ClaimDoc): Promise<void> {
+  await cancelClaim(c, 'client', NO_SHOW_REASON, true)
+}
+
+/** Exact place of the work. Allowed for the client, admins, and a worker only after the client agreed to that worker. */
+export async function getLocation(requestId: string): Promise<LocationDoc> {
+  const snap = await getDoc(doc(db, `requests/${requestId}/private/location`))
+  if (!snap.exists()) throw new Error('The address is not available yet. It is shared after the client agrees to your price.')
+  return snap.data() as LocationDoc
+}
+
+/** Photos the client attached to a position (empty when there are none). */
+export async function getPhotos(requestId: string): Promise<string[]> {
+  try {
+    const snap = await getDoc(doc(db, `requests/${requestId}/private/photos`))
+    return snap.exists() ? ((snap.data() as PhotosDoc).images ?? []) : []
+  } catch { return [] }
 }

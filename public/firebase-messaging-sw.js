@@ -62,6 +62,15 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const link = (event.notification.data && event.notification.data.FCM_MSG && event.notification.data.FCM_MSG.notification && event.notification.data.FCM_MSG.notification.click_action) || '/my-requests'
-  event.waitUntil(self.clients.openWindow(link))
+  // The push carries the exact page. Without it, open the notifications page: it sends clients and workers to the right place.
+  const n = event.notification.data && event.notification.data.FCM_MSG && event.notification.data.FCM_MSG.notification
+  const raw = (n && n.click_action) || (event.notification.data && event.notification.data.link) || '/notifications'
+  const link = new URL(raw, self.location.origin).origin === self.location.origin ? raw : '/notifications'
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const w of wins) {
+      if (new URL(w.url).origin === self.location.origin && 'navigate' in w) { try { await w.navigate(link); return w.focus() } catch (e) { /* open a new window instead */ } }
+    }
+    return self.clients.openWindow(link)
+  })())
 })

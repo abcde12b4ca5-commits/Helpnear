@@ -9,6 +9,14 @@ import { playChime, setSound, soundOn } from '../lib/sound'
 import { Empty, ErrorBox, Spinner, btnGhost, card } from '../components/ui'
 import type { NotificationDoc } from '../lib/types'
 
+/** Where a notification leads: the client's requests or the worker's jobs, by who is looking at it. */
+function hrefFor(n: NotificationDoc, role: string | undefined): string {
+  if (n.requestId === 'account') return role === 'worker' ? '/dashboard' : '/my-requests'
+  if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return '/my-requests'
+  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client') return '/dashboard'
+  return role === 'worker' ? '/dashboard' : '/my-requests'
+}
+
 export default function Notifications() {
   const { user, profile } = useAuth()
   const [items, setItems] = useState<NotificationDoc[] | null>(null)
@@ -47,7 +55,9 @@ export default function Notifications() {
         {items.map((n) => (
           <li key={n.id} className={`${card} flex items-center justify-between text-sm ${n.read ? 'opacity-70' : 'font-semibold'}`}>
             <span>{n.message}</span>
-            <Link to={n.requestId === 'article-failed' ? '/admin' : n.requestId.startsWith('article-') ? `/blog/${n.requestId.slice(8)}` : profile?.role === 'worker' ? '/dashboard' : '/my-requests'} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</Link>
+            {n.requestId.startsWith('article-') && n.requestId !== 'article-failed'
+              ? <a href={`/blog/${n.requestId.slice(8)}`} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</a>
+              : <Link to={n.requestId === 'article-failed' ? '/admin' : hrefFor(n, profile?.role)} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</Link>}
           </li>
         ))}
       </ul>

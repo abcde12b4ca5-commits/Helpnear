@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react'
 import PageHeader from '../components/PageHeader'
 import InviteCard from '../components/InviteCard'
-import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { getAppConfig, getCategories } from '../lib/catalog'
-import { ensureThread } from '../lib/chat'
-import { cancelClaim, editQuote, getContact, getWorkerClaims, getWorkerStats, markDone, openDispute, type Cursor, type Stats } from '../lib/requests'
+import { getCategories } from '../lib/catalog'
+import { cancelClaim, editQuote, getLocation, getWorkerClaims, getWorkerStats, markDone, openDispute, type Cursor, type Stats } from '../lib/requests'
 import { dollarsToCents, formatCents } from '../lib/money'
 import { claimLabel } from '../lib/labels'
 import { friendlyError } from '../lib/errors'
@@ -13,14 +11,17 @@ import ReportButton from '../components/ReportButton'
 import WorkerSummary from '../components/WorkerSummary'
 import { CancelForm, DisputeForm, StatsGrid, StrikeNotice } from '../components/ClaimBits'
 import { Empty, ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../components/ui'
-import type { ClaimDoc, ClaimStatus, ContactDoc } from '../lib/types'
+import { firstContactProblem } from '../lib/contactGuard'
+import { formatWhen } from '../components/RequestCard'
+import type { ClaimDoc, ClaimStatus, LocationDoc } from '../lib/types'
+
+const MapPicker = lazy(() => import('../components/MapPicker'))
 
 const TABS: [string, ClaimStatus | null][] = [['All', null], ['In progress', 'accepted'], ['Waiting for client', 'done'], ['Completed', 'confirmed'], ['Disputed', 'disputed'], ['Cancelled', 'cancelled']]
 
 export default function WorkerDashboard() {
   const { user, worker } = useAuth()
   const [names, setNames] = useState<Record<string, string>>({})
-  const nav = useNavigate()
   const [tab, setTab] = useState<ClaimStatus | null>(null)
   const [items, setItems] = useState<ClaimDoc[]>([])
   const [cursor, setCursor] = useState<Cursor>(null)
@@ -29,13 +30,11 @@ export default function WorkerDashboard() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [statsFailed, setStatsFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [contacts, setContacts] = useState<Record<string, ContactDoc>>({})
-  const [chatEnabled, setChatEnabled] = useState(false)
+  const [places, setPlaces] = useState<Record<string, LocationDoc>>({})
   const [panel, setPanel] = useState<{ key: string; kind: 'quote' | 'done' | 'cancel' | 'dispute' } | null>(null)
   const [price, setPrice] = useState('')
   const [note, setNote] = useState('')
 
-  useEffect(() => { getAppConfig().then((c) => setChatEnabled(c.chatEnabled)).catch(() => undefined) }, [])
   useEffect(() => { getCategories().then((cs) => setNames(Object.fromEntries(cs.map((c) => [c.id, c.name])))).catch(() => undefined) }, [])
 
   const apply = useCallback((page: { items: ClaimDoc[]; cursor: Cursor; done: boolean }, reset: boolean) => {
@@ -67,6 +66,8 @@ export default function WorkerDashboard() {
     const cents = dollarsToCents(price)
     if (cents == null || cents <= 0) { setError('Enter a price in dollars.'); return }
     if (note.trim().length < 5) { setError('Describe what the price includes.'); return }
+    const problem = firstContactProblem({ 'What it includes': note })
+    if (problem) { setError(problem); return }
     await act(() => editQuote({ requestId: c.requestId, workerId: c.workerId, clientId: c.clientId, quotedCents: cents, note: note.trim() }))
   }
   async function submitDone(e: FormEvent, c: ClaimDoc) {
@@ -75,14 +76,16 @@ export default function WorkerDashboard() {
     if (cents == null) { setError('Enter the final amount in dollars.'); return }
     await act(() => markDone(c, cents))
   }
-  async function showContact(id: string) {
-    try { setContacts({ ...contacts, [id]: await getContact(id) }) } catch (e) { setError(friendlyError(e)) }
+  async function showPlace(id: string) {
+    setError(null)
+    try { setPlaces({ ...places, [id]: await getLocation(id) }) } catch (e) { setError(friendlyError(e)) }
   }
 
   const STEP: Record<string, number> = { accepted: 1, done: 3, confirmed: 4 }
   const renderJob = (c: ClaimDoc, i: number) => {
           const p = panel?.key === key(c) ? panel.kind : null
-          const contact = contacts[c.requestId]
+          const place = places[c.requestId]
+          const canSeePlace = c.clientAgreed && c.status !== 'cancelled'
           return (
             <li key={key(c)} className={`${card} hn-lift hn-in`} style={{ ['--i' as string]: i }}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -91,13 +94,22 @@ export default function WorkerDashboard() {
               </div>
               <p className="mt-1 text-sm">Your price: <strong>{formatCents(c.quotedCents)}</strong>{c.status === 'confirmed' || c.status === 'done' ? <> &middot; Final: <strong>{formatCents(c.finalCents)}</strong></> : null}</p>
               <p className="text-sm text-mu">{c.note}</p>
+              {c.scheduledAt && <p className="mt-1 text-sm"><strong>Appointment: {formatWhen(c.scheduledAt)}</strong></p>}
+              {!c.clientAgreed && c.status === 'accepted' && <p className="mt-1 text-xs text-mu">The address and map are shared as soon as the client agrees to your price.</p>}
+              {place && (
+                <div className="mt-3 space-y-2 rounded-xl border border-ln p-3 text-sm">
+                  <p><strong>Address:</strong> {place.addressDetails}</p>
+                  <p><strong>Landmark:</strong> {place.landmark}</p>
+                  <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
+                    <MapPicker center={{ lat: place.pinLat, lng: place.pinLng }} value={{ lat: place.pinLat, lng: place.pinLng }} readOnly zoom={17} label="Map: the client's home" />
+                  </Suspense>
+                  <a className="underline" href={`https://www.openstreetmap.org/?mlat=${place.pinLat}&mlon=${place.pinLng}#map=18/${place.pinLat}/${place.pinLng}`} target="_blank" rel="noreferrer noopener">Open in a bigger map</a>
+                </div>
+              )}
               {STEP[c.status] && <div className="hn-bar mt-3" role="img" aria-label={`Progress ${STEP[c.status]} of 4`}><i style={{ width: `${(STEP[c.status] / 4) * 100}%` }} /></div>}
               <p className="mt-2 text-sm font-medium text-ac">{claimLabel(c, 'worker')}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {c.status !== 'cancelled' && (contact
-                  ? <p className="text-sm">Contact ({contact.preferredContactMethod}): {contact.phone || '-'} &middot; {contact.email || '-'}</p>
-                  : <button className={btnGhost} onClick={() => showContact(c.requestId)}>Show contact details</button>)}
-                {chatEnabled && c.status !== 'cancelled' && user && <button className={btnGhost} onClick={async () => { try { nav(`/chat/${await ensureThread({ requestId: c.requestId, workerId: user.uid, clientId: c.clientId })}`) } catch (e) { setError(friendlyError(e)) } }}>Message</button>}
+                {canSeePlace && !place && <button className={btn} onClick={() => showPlace(c.requestId)}>Show address and map</button>}
                 {c.status === 'accepted' && !c.clientAgreed && <button className={btnGhost} onClick={() => open(c, 'quote')}>Edit price or scope</button>}
                 {c.status === 'accepted' && c.clientAgreed && <button className={btn} onClick={() => open(c, 'done')}>Mark service as done</button>}
                 {c.status === 'accepted' && <button className={btnGhost} onClick={() => open(c, 'cancel')}>Cancel job</button>}
