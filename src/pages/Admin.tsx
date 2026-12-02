@@ -73,27 +73,21 @@ export default function Admin() {
   )
   return (
     <div className={`ad ax${density === 'compact' ? ' ax-compact' : ''}`} dir="rtl" lang="ar" translate="no">
-      <div className="ax-rail-wrap">
-        <nav role="tablist" aria-label="أقسام لوحة التحكم" className="ax-rail">
-          {GROUPS.map((g, gi) => (
-            <Fragment key={g.title}>
-              {gi > 0 && <span className="ax-sep" aria-hidden="true" />}
-              {g.tabs.map(([id, label, icon]) => (
-                <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="ax-tab"><Icon n={icon} />{label}</button>
-              ))}
-            </Fragment>
-          ))}
-        </nav>
-      </div>
+      <nav role="tablist" aria-label="أقسام لوحة التحكم" className="ax-side">
+        {GROUPS.map((g) => (
+          <Fragment key={g.title}>
+            <span className="ax-grp" role="presentation">{g.title}</span>
+            {g.tabs.map(([id, label, icon]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="ax-tab"><Icon n={icon} />{label}</button>
+            ))}
+          </Fragment>
+        ))}
+      </nav>
       <main className="ax-main">
+        <div className="ad-top"><div><p className="ad-crumb">لوحة التحكم / {group}</p><h1>{current[1]}</h1></div>{tools}</div>
         {tab === 'Dashboard'
-          ? <Dashboard onGo={setTab} auto={auto} tools={tools} onAutoChanged={reloadAuto} />
-          : (
-            <>
-              <div className="ad-top"><div><p className="ad-crumb">لوحة التحكم / {group}</p><h1>{current[1]}</h1></div>{tools}</div>
-              <Active />
-            </>
-          )}
+          ? <Dashboard onGo={setTab} auto={auto} onAutoChanged={reloadAuto} />
+          : <Active />}
       </main>
     </div>
   )

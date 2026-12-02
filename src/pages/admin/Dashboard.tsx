@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { Timestamp, collection, doc, getCountFromServer, query, where } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
 import { useAuth } from '../../lib/auth'
@@ -58,9 +58,9 @@ function nextRun(a: ArticleSettings, now = Date.now()): { pct: number; text: str
   return { pct: Math.round((1 - leftMs / intervalMs) * 100), text: h <= 1 ? 'المقال القادم خلال ساعة تقريبًا' : `المقال القادم بعد نحو ${ar.format(h)} ساعات` }
 }
 
-interface Props { onGo?: (tab: string) => void; auto?: ArticleSettings | null; tools?: ReactNode; onAutoChanged?: () => void }
+interface Props { onGo?: (tab: string) => void; auto?: ArticleSettings | null; onAutoChanged?: () => void }
 
-export default function Dashboard({ onGo, auto, tools, onAutoChanged }: Props) {
+export default function Dashboard({ onGo, auto, onAutoChanged }: Props) {
   const { user } = useAuth()
   const [c, setC] = useState<{ users: number; requests: number; reports: number } | null>(null)
   const [cfg, setCfg] = useState<AppConfig>(DEFAULT_CONFIG)
@@ -123,51 +123,40 @@ export default function Dashboard({ onGo, auto, tools, onAutoChanged }: Props) {
 
   return (
     <div className="space-y-5">
-      <AdminPhonePush />
-      <section className="ax-banner" aria-label="ملخص اليوم">
-        <div className="ax-banner-top">
-          <div><p className="ad-crumb">لوحة التحكم / نظرة عامة</p><h1>لوحة المعلومات</h1></div>
-          {tools}
+      <section className={`${card} hn-in`} aria-label="بانتظار قرارك">
+        <div className="mb-1 flex flex-wrap items-start justify-between gap-2">
+          <div><h2 className="text-lg">بانتظار قرارك</h2><p className="text-sm text-mu">أشياء تحتاج منك مراجعة سريعة</p></div>
+          <Pill>أولويات العمليات</Pill>
         </div>
-        <div className="ax-kpis">
-          {kpis.map(([label, v, icon, sub, tab]) => {
-            const inner = (
-              <>
-                <span><small>{label}</small><b>{val(v)}</b><small>{sub}</small></span>
-                <span className="ad-ic"><Icon n={icon} /></span>
-              </>
-            )
-            return tab
-              ? <button key={label} type="button" className="ax-kpi" onClick={() => go(tab)}>{inner}</button>
-              : <div key={label} className="ax-kpi">{inner}</div>
-          })}
-        </div>
+        {([
+          ['shield', 'البلاغات', reports > 0 ? `${ar.format(reports)} بلاغ مفتوح يحتاج قرارك` : 'لا يوجد بلاغ مفتوح حاليًا', 'Moderation', reports > 0],
+          ['clock', 'النزاعات', 'أعمال يطلب فيها أحد الطرفين قرارًا من الإدارة', 'Disputes', false],
+          ['users', 'مستخدمون للمراجعة', 'حسابات وصلت إلى حد المخالفات', 'Users', false],
+        ] as const).map(([icon, name, text, tab, hot]) => (
+          <div key={name} className="ax-row">
+            <span className="ad-ic"><Icon n={icon} /></span>
+            <div><b className="block text-sm">{name}</b><small className="block text-mu">{text}</small></div>
+            <button type="button" className={hot ? btn : btnGhost} onClick={() => go(tab)}>مراجعة</button>
+          </div>
+        ))}
       </section>
+
+      <div className="ax-kpis" aria-label="ملخص اليوم">
+        {kpis.map(([label, v, icon, sub, tab]) => {
+          const inner = (
+            <>
+              <span><small>{label}</small><b>{val(v)}</b><small>{sub}</small></span>
+              <span className="ad-ic"><Icon n={icon} /></span>
+            </>
+          )
+          return tab
+            ? <button key={label} type="button" className={`${card} ax-kpi`} onClick={() => go(tab)}>{inner}</button>
+            : <div key={label} className={`${card} ax-kpi`}>{inner}</div>
+        })}
+      </div>
 
       <div className="ax-grid">
         <div className="ax-col">
-          <section className={`${card} hn-in`} aria-label="بانتظار قرارك">
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-              <div><h2 className="text-lg">بانتظار قرارك</h2><p className="text-sm text-mu">أشياء تحتاج منك مراجعة سريعة</p></div>
-              <Pill>أولويات العمليات</Pill>
-            </div>
-            <div className="ax-tiles">
-              {([
-                ['البلاغات', reports > 0 ? `${ar.format(reports)} مفتوح` : 'لا يوجد بلاغ مفتوح', reports > 0 ? 'بلاغات تحتاج قرارك' : 'لا يوجد بلاغ مفتوح حاليًا', 'Moderation', reports > 0 ? 'y' : 'g'],
-                ['النزاعات', 'مراجعة', 'أعمال يطلب فيها أحد الطرفين قرارًا من الإدارة', 'Disputes', undefined],
-                ['مستخدمون للمراجعة', 'مراجعة', 'حسابات وصلت إلى حد المخالفات', 'Users', undefined],
-              ] as const).map(([name, badge, text, tab, tone]) => (
-                <div key={name} className="ax-tile">
-                  <div>
-                    <div className="mb-2 flex flex-wrap items-center gap-2"><Pill tone={tone as 'y' | 'g' | undefined}>{name}</Pill>{name === 'البلاغات' && <span className="text-xs font-bold text-mu">{badge}</span>}</div>
-                    <p className="text-sm text-mu">{text}</p>
-                  </div>
-                  <button type="button" className={btnGhost} onClick={() => go(tab)}>مراجعة</button>
-                </div>
-              ))}
-            </div>
-          </section>
-
           <section className={`${card} hn-in`} aria-label="النشر التلقائي للمقالات">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -221,23 +210,24 @@ export default function Dashboard({ onGo, auto, tools, onAutoChanged }: Props) {
             </div>
             {note && <p className={`mt-2 text-sm ${note.ok ? 'text-ac' : 'text-danger-tx'}`} role="status">{note.text}</p>}
           </section>
-
-          <section className="hn-card ax-alert hn-in" aria-label="تنبيه استهلاك الخطة المجانية">
-            <div className="flex items-start gap-3">
-              <span className="ad-ic a" aria-hidden="true"><Icon n="clock" /></span>
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2"><h2 className="text-base">تنبيه استهلاك الخطة المجانية</h2><span className="rounded-full bg-sf px-2 py-0.5 text-xs font-bold ad-ltr">Firebase Spark</span></div>
-                <p className="text-sm">حدود الخطة المجانية (Spark) يومية وصارمة: القراءة والكتابة والحذف. عند تجاوزها تتوقف الخدمة حتى اليوم التالي. هذه الصفحة تستخدم استعلامات عدّ خفيفة ولا تستطيع قياس القراءات عندك.</p>
-                <p className="text-sm opacity-90">راجع تبويب Usage في Firebase يوميًا خلال الإطلاق، وفكّر في تفعيل وضع الصيانة من الإعدادات إذا اقتربت من الحد.</p>
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a className={btnGhost} href={USAGE_URL} target="_blank" rel="noreferrer">فحص استهلاك Firebase</a>
-              <button type="button" className={btnGhost} disabled={cfg.maintenanceMode || saving !== null} onClick={() => flip('maintenanceMode', 'وضع الصيانة')}>{cfg.maintenanceMode ? 'الصيانة مفعّلة' : 'تفعيل الصيانة الآن'}</button>
-            </div>
-          </section>
         </div>
       </div>
+
+      <section className="hn-card ax-alert hn-in" aria-label="تنبيه استهلاك الخطة المجانية">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="ad-ic a" aria-hidden="true"><Icon n="clock" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2"><h2 className="text-base">تنبيه استهلاك الخطة المجانية</h2><span className="rounded-full bg-sf px-2 py-0.5 text-xs font-bold ad-ltr">Firebase Spark</span></div>
+            <p className="text-sm">الحدود يومية وصارمة (القراءة والكتابة والحذف). عند تجاوزها تتوقف الخدمة حتى اليوم التالي. هذه الصفحة تستخدم عدًّا خفيفًا ولا تقيس القراءات، فراجع تبويب Usage في Firebase يوميًا خلال الإطلاق.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a className={btnGhost} href={USAGE_URL} target="_blank" rel="noreferrer">فحص استهلاك Firebase</a>
+            <button type="button" className={btnGhost} disabled={cfg.maintenanceMode || saving !== null} onClick={() => flip('maintenanceMode', 'وضع الصيانة')}>{cfg.maintenanceMode ? 'الصيانة مفعّلة' : 'تفعيل الصيانة الآن'}</button>
+          </div>
+        </div>
+      </section>
+
+      <AdminPhonePush />
     </div>
   )
 }
