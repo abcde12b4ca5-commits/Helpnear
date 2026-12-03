@@ -172,10 +172,11 @@ service cloud.firestore {
       allow update: if isAdmin() && changed().hasOnly(['isListed']);
       allow delete: if false;
 
-      // ids of requests this worker declined (hidden from their feed). One small doc, owner only.
+      // 'declined': ids of requests this worker declined (hidden from their feed). 'claimed': ids of requests this worker accepted (so the feed does not
+      // have to read their claims). Two small docs, owner only.
       match /private/{docId} {
-        allow get: if signedIn() && uid() == workerId && docId == 'declined';
-        allow create, update: if signedIn() && uid() == workerId && docId == 'declined'
+        allow get: if signedIn() && uid() == workerId && docId in ['declined', 'claimed'];
+        allow create, update: if signedIn() && uid() == workerId && docId in ['declined', 'claimed']
           && allKeys(['ids'])
           && request.resource.data.ids is list && request.resource.data.ids.size() <= 300;
         allow list, delete: if false;

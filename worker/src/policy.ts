@@ -27,7 +27,7 @@ const DAY = 86_400_000
 const HOUR = 3_600_000
 const COUNTED = ['late_cancel', 'no_response', 'dispute'] // 'warning' and 'conduct' belong to the admin's own ladder; 'no_show' has its own limit (noShowFreezeAt)
 
-export interface PolicyResult { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; stoppedEarly: boolean }
+export interface PolicyResult { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; photosCleared?: number; stoppedEarly: boolean }
 
 interface Doc { name: string; updateTime?: string; fields?: FsFields }
 class BudgetExceeded extends Error {}
@@ -248,6 +248,27 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
         result.referralsRewarded++
         await notify(inviterId, `referral-${inviteeId.slice(0, 12)}`, 'refreward', `Your invited friend's first job was confirmed. ${cfg.referralFreeJobs} free job${cfg.referralFreeJobs === 1 ? '' : 's'} added to your account.`)
       }
+    }
+
+    // 6) Job pictures are stored inside Firestore (small text) and the free plan has 1 GB in total, so a request's pictures are deleted a week
+    //    after its date has passed. Each run looks only at the requests that crossed that line in the last ~25 minutes (the schedule is every 15),
+    //    so it costs almost nothing. Best effort: a failure here never stops the rules above.
+    try {
+      const KEEP = 7 * DAY
+      const old = await query({
+        from: [{ collectionId: 'requests' }],
+        where: { compositeFilter: { op: 'AND', filters: [cmp('expiresAt', 'LESS_THAN_OR_EQUAL', now - KEEP), cmp('expiresAt', 'GREATER_THAN_OR_EQUAL', now - KEEP - 25 * 60_000)] } },
+        orderBy: [{ field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' }],
+        limit: maxItems * 2,
+      })
+      for (const d of old) {
+        const id = d.name.split('/').pop()
+        if (!id) continue
+        const res = await call(`${base}/requests/${id}/private/photos`, { method: 'DELETE' })
+        if (res.ok) result.photosCleared = (result.photosCleared ?? 0) + 1
+      }
+    } catch (e) {
+      if (e instanceof BudgetExceeded) throw e
     }
   } catch (e) {
     if (!(e instanceof BudgetExceeded)) throw e

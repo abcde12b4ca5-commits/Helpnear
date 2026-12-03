@@ -257,4 +257,12 @@ describe('fair-use rules (scheduled)', () => {
     const res = await runPolicy(e, NOW)
     expect(res.stoppedEarly).toBe(true)
   })
+  it('deletes the pictures of a request a week after its date (they live inside Firestore, which has 1 GB on the free plan)', async () => {
+    const old = { document: { name: `${D}/requests/req9-0`, fields: { expiresAt: t(NOW - 7 * 86_400_000 - 60_000) } } }
+    const calls = fakeFirestore({ queries: { 'requests:undefined': [old] } })
+    const r = await runPolicy(env(), NOW)
+    expect(r.photosCleared).toBe(1)
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/requests/req9-0/private/photos'))).toBe(true)
+  })
+
 })

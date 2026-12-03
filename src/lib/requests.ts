@@ -184,6 +184,22 @@ export async function declineRequest(workerId: string, current: string[], reques
   return ids
 }
 
+/** Ids of the requests this worker already accepted (cancelled ones too). One small document, so opening the feed reads 1 document instead of up to 20 claims.
+ *  null = not there yet or not readable: the caller falls back to the claims query and saves the answer. If the rules do not know this document
+ *  yet (they have to be published once), it stops trying for the rest of the session instead of failing on every page. */
+let claimedDocUsable = true
+export async function getClaimedIds(workerId: string): Promise<string[] | null> {
+  if (!claimedDocUsable) return null
+  try {
+    const snap = await getDoc(doc(db, `workers/${workerId}/private/claimed`))
+    return snap.exists() ? ((snap.data().ids as string[]) ?? []) : null
+  } catch { claimedDocUsable = false; return null }
+}
+export async function saveClaimedIds(workerId: string, ids: string[]): Promise<void> {
+  if (!claimedDocUsable) return
+  try { await setDoc(doc(db, `workers/${workerId}/private/claimed`), { ids: ids.slice(-MAX_DECLINED) }) } catch { claimedDocUsable = false }
+}
+
 // ---------------------------------------------------------------- claim lifecycle
 
 const claimRef = (requestId: string, workerId: string) => doc(db, `requests/${requestId}/claims/${workerId}`)

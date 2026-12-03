@@ -1,8 +1,8 @@
 // Photos of the job are shrunk in the browser and stored as small text inside the request (free: no file storage service needed).
 // Re-drawing the picture on a canvas also removes the hidden location data (EXIF) that phone photos carry.
 export const MAX_PHOTOS = 2
-const MAX_SIDE = 960
-const MAX_CHARS = 150_000 // about 110 KB of picture per photo, so two photos stay far below Firestore's 1 MB document limit
+const MAX_SIDE = 800
+const MAX_CHARS = 85_000 // about 60 KB of picture per photo (the free plan has 1 GB of storage in total), and two photos stay far below Firestore's 1 MB document limit
 
 export async function compressImage(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('Choose a picture (JPG or PNG).')

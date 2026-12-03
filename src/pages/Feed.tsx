@@ -5,7 +5,7 @@ import { getPhotos } from '../lib/requests'
 import { getAppConfig } from '../lib/catalog'
 import { firstContactProblem } from '../lib/contactGuard'
 import { useAuth } from '../lib/auth'
-import { acceptRequest, declineRequest, getDeclined, getWorkerClaims, loadFeed, newFeedState, type FeedState } from '../lib/requests'
+import { acceptRequest, declineRequest, getClaimedIds, getDeclined, getWorkerClaims, loadFeed, newFeedState, saveClaimedIds, type FeedState } from '../lib/requests'
 import { haversineMiles } from '../lib/geo'
 import { dollarsToCents } from '../lib/money'
 import { friendlyError } from '../lib/errors'
@@ -14,7 +14,7 @@ import { URGENCY, formatWhen, urgencyTone } from '../components/RequestCard'
 import { Empty, ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../components/ui'
 import type { RequestDoc } from '../lib/types'
 
-type FirstPage = { page: Awaited<ReturnType<typeof loadFeed>>; dec: string[]; claims: Awaited<ReturnType<typeof getWorkerClaims>> }
+type FirstPage = { page: Awaited<ReturnType<typeof loadFeed>>; dec: string[]; mine: string[] }
 // The first page is kept for 90 seconds (memory only), so going to another page and coming back does not re-read ~25 documents.
 // The Refresh button, Accept and Decline always clear it, and a change to the worker's services or area makes a different key.
 const FEED_TTL = 90_000
@@ -44,15 +44,20 @@ export default function Feed() {
     const key = `${user.uid}|${worker.workMode}|${worker.radiusMiles}|${worker.lat},${worker.lng}|${(worker.cities ?? []).join()}|${worker.matchKeys.join()}`
     const hit = feedCache.get(key)
     if (!force && hit && Date.now() - hit.at < FEED_TTL) return hit.r
-    const [page, dec, claims] = await Promise.all([loadFeed(worker, newFeedState(worker)), getDeclined(user.uid), getWorkerClaims(user.uid, null, null)])
-    const r = { page, dec, claims }
+    const [page, dec, claimed] = await Promise.all([loadFeed(worker, newFeedState(worker)), getDeclined(user.uid), getClaimedIds(user.uid)])
+    let mine = claimed
+    if (!mine) { // first time on this account: one claims query, then the answer is remembered (the next opens read 1 small document instead)
+      mine = (await getWorkerClaims(user.uid, null, null)).items.map((c) => c.requestId)
+      void saveClaimedIds(user.uid, mine)
+    }
+    const r = { page, dec, mine }
     feedCache.set(key, { at: Date.now(), r })
     return r
   }, [worker, user])
   const apply = useCallback((r: Awaited<ReturnType<typeof fetchFirst>>) => {
     if (!r) return
     setItems(r.page.items); setFeed(r.page.state); setDone(r.page.done); setDeclined(r.dec)
-    setMine(new Set(r.claims.items.map((c) => c.requestId)))
+    setMine(new Set(r.mine))
   }, [])
   useEffect(() => {
     let active = true
@@ -89,7 +94,9 @@ export default function Feed() {
     try {
       await acceptRequest({ requestId: r.id, workerId: user.uid, workerName: worker.displayName, quotedCents: cents, note: note.trim() })
       feedCache.clear()
-      setMine((s) => new Set(s).add(r.id))
+      const nextMine = new Set(mine).add(r.id)
+      setMine(nextMine)
+      void saveClaimedIds(user.uid, [...nextMine])
       setItems((list) => list.map((x) => (x.id === r.id ? { ...x, claimsCount: x.claimsCount + 1 } : x)))
       setAccepting(null); setPrice(''); setNote('')
     } catch (err) { setError(friendlyError(err)) } finally { setBusy(false) }

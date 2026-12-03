@@ -71,5 +71,19 @@ function preloadHeroImage(): Plugin {
 
 export default defineConfig({
   plugins: [react(), brandHtml(), inlineCss(), preloadFonts(), preloadHeroImage()],
-  build: { sourcemap: false }, // source maps would publish the original source to everyone
+  build: {
+    sourcemap: false, // source maps would publish the original source to everyone
+    // Vendor code changes rarely, the app's own code changes on every deploy. Keeping them in separate files means a returning visitor re-downloads
+    // only the small app file after an update (the big Firebase and React files come from the browser cache), and the browser fetches the files in parallel.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'firebase', test: /node_modules[\\/](@firebase|firebase)[\\/]/, priority: 20 },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|@remix-run)[\\/]/, priority: 10 },
+          ],
+        },
+      },
+    },
+  },
 })

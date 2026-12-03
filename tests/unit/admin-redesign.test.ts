@@ -31,8 +31,8 @@ describe('admin redesign renders (server side)', () => {
   it('shows the section rail with every group and tab', async () => {
     const { default: Admin } = await import('../../src/pages/Admin')
     const html = renderToString(createElement(MemoryRouter, null, createElement(Admin)))
-    expect(html).toContain('ax-rail')
-    expect(html).toContain('ax-banner')
+    expect(html).toContain('ax-side')
+    expect(html).toContain('ax-kpis')
     for (const t of ['لوحة المعلومات', 'المراجعة', 'النزاعات', 'المستخدمون', 'الخدمات', 'المقالات', 'الصفحات القانونية', 'الإعدادات', 'التغطية', 'سجل الإجراءات']) expect(html, t).toContain(t)
     expect(html).toContain('aria-selected="true"')
   })

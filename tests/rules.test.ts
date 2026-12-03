@@ -526,6 +526,12 @@ describe('declined requests', () => {
     await assertSucceeds(setDoc(doc(ctx('w1').firestore(), 'workers/w1/private/declined'), { ids: ['r1'] }))
     await assertFails(setDoc(doc(ctx('w2').firestore(), 'workers/w1/private/declined'), { ids: ['r1'] }))
     await assertFails(getDoc(doc(ctx('w2').firestore(), 'workers/w1/private/declined')))
+    // the list of requests this worker already accepted works the same way (the feed reads it instead of their claims)
+    await assertSucceeds(setDoc(doc(ctx('w1').firestore(), 'workers/w1/private/claimed'), { ids: ['r1'] }))
+    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'workers/w1/private/claimed')))
+    await assertFails(setDoc(doc(ctx('w2').firestore(), 'workers/w1/private/claimed'), { ids: ['r1'] }))
+    await assertFails(getDoc(doc(ctx('w2').firestore(), 'workers/w1/private/claimed')))
+    await assertFails(setDoc(doc(ctx('w1').firestore(), 'workers/w1/private/other'), { ids: ['r1'] }))
   })
 })
 

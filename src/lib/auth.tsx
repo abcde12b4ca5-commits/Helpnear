@@ -68,12 +68,12 @@ function reviveTs(_k: string, v: unknown): unknown {
   }
   return v
 }
-function readProfileCache(uid: string): { p: UserDoc; w: WorkerDoc | null } | null {
+function readProfileCache(uid: string, anyAge = false): { p: UserDoc; w: WorkerDoc | null } | null {
   try {
     const raw = sessionStorage.getItem(PROFILE_KEY + uid)
     if (!raw) return null
     const { at, p, w } = JSON.parse(raw, reviveTs) as { at: number; p: UserDoc; w: WorkerDoc | null }
-    return Date.now() - at < PROFILE_TTL && at <= Date.now() + 60_000 && p ? { p, w: w ?? null } : null
+    return (anyAge || Date.now() - at < PROFILE_TTL) && at <= Date.now() + 60_000 && p ? { p, w: w ?? null } : null
   } catch { return null }
 }
 function writeProfileCache(uid: string, p: UserDoc, w: WorkerDoc | null) {
@@ -102,14 +102,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     else getDoc(doc(db, `admins/${u.uid}`)).then((a) => { setIsAdmin(a.exists()); writeAdminHint(u.uid, a.exists()) }).catch(() => setIsAdmin(false))
     const hit = force ? null : readProfileCache(u.uid)
     if (hit) { setProfile(hit.p); setWorker(hit.w); return } // fresh copy from this tab: no Firestore reads
-    const snap = await getDoc(doc(db, `users/${u.uid}`))
-    const p = snap.exists() ? (snap.data() as UserDoc) : null
-    setProfile(p)
+    let p: UserDoc | null
     let w: WorkerDoc | null = null
-    if (p?.role === 'worker') {
-      const ws = await getDoc(doc(db, `workers/${u.uid}`))
-      w = ws.exists() ? (ws.data() as WorkerDoc) : null
-      if (w) w = await upgradeWorkerCategories(u.uid, w) // services merged since the worker signed up are carried over
+    try {
+      const snap = await getDoc(doc(db, `users/${u.uid}`))
+      p = snap.exists() ? (snap.data() as UserDoc) : null
+      setProfile(p)
+      if (p?.role === 'worker') {
+        const ws = await getDoc(doc(db, `workers/${u.uid}`))
+        w = ws.exists() ? (ws.data() as WorkerDoc) : null
+        if (w) w = await upgradeWorkerCategories(u.uid, w) // services merged since the worker signed up are carried over
+      }
+    } catch (e) {
+      // The service is busy or the phone is offline: keep working with the last copy from this tab instead of showing "profile could not be loaded".
+      const old = readProfileCache(u.uid, true)
+      if (!old) throw e
+      setProfile(old.p); setWorker(old.w)
+      return
     }
     setWorker(w)
     // Cached only when the profile is complete (a worker still in onboarding has no worker doc yet, so that state is never cached)

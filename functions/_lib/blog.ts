@@ -23,8 +23,18 @@ async function query(env: PagesEnv, filters: object[], limit: number): Promise<F
 }
 const published = { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } }
 const card = (f: Fv): PostCard => ({ slug: s(f, 'slug'), title: s(f, 'title'), excerpt: s(f, 'excerpt'), imageUrl: s(f, 'imageUrl'), imageAlt: s(f, 'imageAlt'), publishedAt: t(f, 'publishedAt') || t(f, 'createdAt'), category: s(f, 'category') })
+/** The article list is shared by every blog page (index, categories, the "related" box of each article), so it is kept at the edge for 10 minutes:
+ *  an article page costs about one Firestore read instead of up to 60, and a crawler visiting hundreds of articles costs almost nothing. */
+const POSTS_TTL_SECONDS = 600
 export async function listPosts(env: PagesEnv, limit = 100): Promise<PostCard[]> {
-  return (await query(env, [published], limit)).map(card).filter((p) => p.slug).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+  const load = async (): Promise<PostCard[]> => (await query(env, [published], limit)).map(card).filter((p) => p.slug).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+  const store = typeof caches === 'undefined' ? undefined : (caches as unknown as { default?: Cache }).default
+  if (!store) return load()
+  const key = new Request(`https://cache.internal/helpnear/posts/${limit}`)
+  try { const hit = await store.match(key); if (hit) return (await hit.json()) as PostCard[] } catch { /* a cache problem must never break the page */ }
+  const posts = await load()
+  try { await store.put(key, new Response(JSON.stringify(posts), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${POSTS_TTL_SECONDS}` } })) } catch { /* same */ }
+  return posts
 }
 export async function getPost(env: PagesEnv, slug: string): Promise<Post | null> {
   const [f] = await query(env, [published, { field: { fieldPath: 'slug' }, op: 'EQUAL', value: { stringValue: slug } }], 1)
