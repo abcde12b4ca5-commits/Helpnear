@@ -218,7 +218,7 @@ service cloud.firestore {
         && str(request.resource.data.categoryId, 1, 60)
         && str(request.resource.data.categoryName, 1, 80) && noContact(request.resource.data.categoryName)
         && str(request.resource.data.title, 5, 100) && noContact(request.resource.data.title)
-        && str(request.resource.data.description, 30, 2000) && noContact(request.resource.data.description)
+        && str(request.resource.data.description, 20, 2000) && noContact(request.resource.data.description)
         && request.resource.data.urgency in ['asap', 'this_week', 'flexible']
         && str(request.resource.data.budgetRange, 0, 40) && noContact(request.resource.data.budgetRange) // shown to every worker in the feed: must not carry a phone number
         && str(request.resource.data.zip, 5, 5) && request.resource.data.zip.matches('^[0-9]{5}$')
@@ -239,9 +239,9 @@ service cloud.firestore {
         && request.resource.data.promoted == false
         && request.resource.data.matchKey == request.resource.data.categoryId + '|' + request.resource.data.cell
         && request.resource.data.createdAt == request.time
-        // the client picks the date and time of the work: from 30 minutes to 30 days ahead. Workers can accept until then.
+        // the client picks the exact date and time of the work: from 1 minute (after posting) to 30 days ahead. Workers can accept until then.
         && request.resource.data.scheduledAt is timestamp
-        && request.resource.data.scheduledAt > request.time + duration.value(30, 'm')
+        && request.resource.data.scheduledAt > request.time + duration.value(1, 'm')
         && request.resource.data.scheduledAt <= request.time + duration.value(30, 'd')
         && request.resource.data.expiresAt == request.resource.data.scheduledAt
         && get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.enabled == true

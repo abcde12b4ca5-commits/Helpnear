@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import PageHeader from '../components/PageHeader'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
@@ -10,6 +10,7 @@ import PlacePicker from '../components/PlacePicker'
 import type { Place } from '../lib/geo'
 import { createRequests, getPostCooldownSeconds } from '../lib/requests'
 import { friendlyError } from '../lib/errors'
+import { MIN_LEAD_MINUTES, scheduleLimits } from '../lib/schedule'
 import { ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../components/ui'
 import type { Category, Urgency } from '../lib/types'
 
@@ -24,8 +25,6 @@ const MAX_TOTAL_WORKERS = 10
 interface Position { key: number; categoryId: string; workersNeeded: number; title: string; description: string; images: string[] }
 const blankPosition = (key: number): Position => ({ key, categoryId: '', workersNeeded: 1, title: '', description: '', images: [] })
 
-/** Value for <input type="datetime-local"> in the browser's own time zone. */
-const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 const urgencyFor = (when: Date): Urgency => { const h = (when.getTime() - Date.now()) / 3_600_000; return h <= 24 ? 'asap' : h <= 168 ? 'this_week' : 'flexible' }
 
 export default function NewRequest() {
@@ -37,7 +36,8 @@ export default function NewRequest() {
   const [nextKey, setNextKey] = useState(2)
   const [place, setPlace] = useState<Place | null>(null)
   const [when, setWhen] = useState('')
-  const [limits] = useState(() => ({ min: localInput(new Date(Date.now() + 60 * 60_000)), max: localInput(new Date(Date.now() + 29 * 86_400_000)) }))
+  const [limits] = useState(() => scheduleLimits(Date.now()))
+  const errRef = useRef<HTMLDivElement>(null)
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null)
   const [addressDetails, setAddressDetails] = useState('')
   const [landmark, setLandmark] = useState('')
@@ -51,6 +51,9 @@ export default function NewRequest() {
       .then(([cs, cfg]) => { setCats(cs.filter((c) => c.enabled)); setMaxWorkers(Math.min(cfg.maxWorkersPerRequest, MAX_TOTAL_WORKERS)) })
       .catch((e) => setError(friendlyError(e)))
   }, [])
+
+  // a message at the bottom is easy to miss on a long form: bring it into view
+  useEffect(() => { if (error) errRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }) }, [error])
 
   const total = positions.reduce((n, p) => n + p.workersNeeded, 0)
   const catOf = (id: string) => cats?.find((c) => c.id === id)
@@ -84,7 +87,7 @@ export default function NewRequest() {
     if (!place) { setError('Choose the city where the work is, or tap "Use my location".'); return }
     const at = new Date(when)
     if (!when || Number.isNaN(at.getTime())) { setError('Choose the date and time you want the work done.'); return }
-    if (at.getTime() < Date.now() + 45 * 60_000) { setError('Choose a time at least one hour from now.'); return }
+    if (at.getTime() < Date.now() + MIN_LEAD_MINUTES * 60_000) { setError(`Choose a time at least ${MIN_LEAD_MINUTES} minutes from now.`); return }
     if (at.getTime() > Date.now() + 29 * 86_400_000) { setError('Choose a date within the next 4 weeks.'); return }
     if (!pin) { setError('Tap the map to mark your home. Only the worker you agree with will see it.'); return }
     if (haversineMiles(place.lat, place.lng, pin.lat, pin.lng) > MAX_PIN_MILES) { setError(`The pin is too far from ${place.city}. Move it to your home, or choose the right city.`); return }
@@ -122,12 +125,24 @@ export default function NewRequest() {
   if (!cats) return error ? <ErrorBox message={error} /> : <Spinner />
   const whenDate = when ? new Date(when) : null
   const whenLabel = whenDate && !Number.isNaN(whenDate.getTime()) ? whenDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-'
+  const missing: string[] = []
+  if (!place) missing.push('city')
+  positions.forEach((p, i) => {
+    const pre = positions.length > 1 ? `Group ${i + 1}: ` : ''
+    if (!p.categoryId) missing.push(`${pre}service`)
+    if (p.title.trim().length < 5) missing.push(`${pre}title (5+ characters)`)
+    if (p.description.trim().length < 20) missing.push(`${pre}details (${p.description.trim().length}/20 characters)`)
+  })
+  if (!when) missing.push('date and time')
+  if (place && !pin) missing.push('your home on the map')
+  if (addressDetails.trim().length < 10) missing.push(`address details (${addressDetails.trim().length}/10 characters)`)
+  if (landmark.trim().length < 3) missing.push('a landmark')
   return (
     <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1fr_20rem]">
     <form onSubmit={submit} className="space-y-5">
       <PageHeader eyebrow="New request" title="Post a request" sub="Tell us what, where and when. Workers who cover your city are notified." />
       <div className="hn-in max-w-xl" style={{ ['--i' as string]: 1 }}>
-        <PlacePicker id="place" label="Where is the work?" hint="Pick your city first. Workers only see this area. Your exact home is marked below and is shared only with the worker you agree with." onPick={setPlace} />
+        <PlacePicker id="place" label="Where is the work?" hint="Pick your city first. Workers only see this area. Your exact home is marked below and is shared only with the worker you agree with." onPick={setPlace} onLocated={(p, c) => { if (haversineMiles(p.lat, p.lng, c.lat, c.lng) <= MAX_PIN_MILES) setPin(c) }} />
         {place && <p className="mt-1 text-sm text-ok" style={{ color: 'var(--ok)' }} role="status">✓ {place.city}, {place.state}</p>}
       </div>
 
@@ -156,8 +171,8 @@ export default function NewRequest() {
                 </select>
               </Field>
               <Field label="Title" htmlFor={`t-${p.key}`}><input id={`t-${p.key}`} required minLength={5} maxLength={100} className={input} value={p.title} onChange={(e) => patch(p.key, { title: e.target.value })} /></Field>
-              <Field label="Everything the worker needs to do" htmlFor={`d-${p.key}`} hint="Be specific: what, how big, tools or materials, anything tricky (pets, gate, parking). At least 30 characters. No phone numbers, emails or links: everything is arranged inside Helpnear.">
-                <textarea id={`d-${p.key}`} required minLength={30} maxLength={2000} rows={6} className={input} value={p.description} onChange={(e) => patch(p.key, { description: e.target.value })} />
+              <Field label="Everything the worker needs to do" htmlFor={`d-${p.key}`} hint="Be specific: what, how big, tools or materials, anything tricky (pets, gate, parking). At least 20 characters. No phone numbers, emails or links: everything is arranged inside Helpnear.">
+                <textarea id={`d-${p.key}`} required minLength={20} maxLength={2000} rows={6} className={input} value={p.description} onChange={(e) => patch(p.key, { description: e.target.value })} />
               </Field>
               <div>
                 <p className="mb-1.5 text-sm font-semibold">Photos (optional, up to {MAX_PHOTOS})</p>
@@ -183,8 +198,9 @@ export default function NewRequest() {
       <section className={`${card} space-y-4`} aria-labelledby="when">
         <h2 id="when" className="text-2xl">When do you want it done?</h2>
         <Field label="Date and time" htmlFor="when-at" hint="Workers see this time before they accept, and only accept if they can be there. If the worker does not come, you can report it 2 hours after this time.">
-          <input id="when-at" type="datetime-local" required min={limits.min} max={limits.max} step={900} className={`${input} max-w-xs`} value={when} onChange={(e) => setWhen(e.target.value)} />
+          <input id="when-at" type="datetime-local" required min={limits.min} max={limits.max} className={`${input} max-w-xs`} value={when} onChange={(e) => setWhen(e.target.value)} />
         </Field>
+
       </section>
       <section className={`${card} space-y-4`} aria-labelledby="where">
         <div>
@@ -211,7 +227,8 @@ export default function NewRequest() {
         </Field>
       </section>
       <div className="max-w-xs"><Field label="Budget (optional)" htmlFor="budget"><input id="budget" maxLength={40} placeholder="e.g. $100-$150" className={input} value={budget} onChange={(e) => setBudget(e.target.value)} /></Field></div>
-      <ErrorBox message={error} />
+      {missing.length > 0 && <p role="status" className="max-w-xl rounded-xl bg-bg p-3 text-sm text-mu"><b>Still needed to post:</b> {missing.join(' · ')}</p>}
+      <div ref={errRef}><ErrorBox message={error} /></div>
       <button className={`${btn} hn-btn-lg`} disabled={busy}>{busy ? 'Posting...' : positions.length > 1 ? `Post ${positions.length} worker groups` : 'Post request'}</button>
       <p className="max-w-xl text-xs text-mu">By posting you agree to be at the address at the chosen time. Helpnear does not share phone numbers or emails: you and the worker agree the price and the work here, and the worker reaches you at the address.</p>
     </form>

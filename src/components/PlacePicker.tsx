@@ -4,7 +4,7 @@ import { btnGhost, input } from './ui'
 
 // Pick a US city by typing its name ("austin" or "austin, tx"), or tap "Use my location". No ZIP code anywhere.
 // Calls onPick with the chosen place. The parent decides what to do with it (one place for a request, several for a worker).
-export default function PlacePicker({ id, label, hint, onPick, locate = true }: { id: string; label: string; hint?: string; onPick: (p: Place) => void; locate?: boolean }) {
+export default function PlacePicker({ id, label, hint, onPick, onLocated, locate = true }: { id: string; label: string; hint?: string; onPick: (p: Place) => void; onLocated?: (p: Place, at: { lat: number; lng: number }) => void; locate?: boolean }) {
   const [text, setText] = useState('')
   const [cities, setCities] = useState<Place[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -22,7 +22,7 @@ export default function PlacePicker({ id, label, hint, onPick, locate = true }: 
         try {
           const list = cities ?? (await loadCities()); setCities(list)
           const p = nearestPlace(list, pos.coords.latitude, pos.coords.longitude)
-          if (p) pick(p); else setNote('We could not match your location to a city. Type your city instead.')
+          if (p) { pick(p); onLocated?.(p, { lat: pos.coords.latitude, lng: pos.coords.longitude }) } else setNote('We could not match your location to a city. Type your city instead.')
         } catch { setFailed(true); setNote('The city list could not load. Check your connection and try again.') } finally { setLocating(false) }
       },
       () => { setLocating(false); setNote('Location is turned off for this site. Allow it in your browser, or type your city instead.') },

@@ -231,13 +231,20 @@ describe('requests', () => {
     await assertFails(post('client1', true, { categoryName: 'Cleaning wa.me/20101234567' }))
     await assertSucceeds(post('client1', true, { budgetRange: '$100-$150' }))
   })
+  it('accepts an exact time a few minutes after posting', async () => {
+    await assertSucceeds(post('client1', true, { scheduledAt: hours(0.1), expiresAt: hours(0.1) })) // 6 minutes ahead
+  })
+  it('accepts a description of exactly 20 characters', async () => {
+    await assertSucceeds(post('client1', true, { description: 'twenty chars exactly' }))
+  })
   it('blocks out-of-bound fields (claimsCount, promoted, expiry, disabled category, worker count)', async () => {
     await assertFails(post('client1', true, { claimsCount: 5 }))
     await assertFails(post('client1', true, { promoted: true }))
     await assertFails(post('client1', true, { scheduledAt: hours(24 * 31), expiresAt: hours(24 * 31) })) // more than 30 days ahead
-    await assertFails(post('client1', true, { scheduledAt: hours(0.1), expiresAt: hours(0.1) })) // less than 30 minutes ahead
+    await assertFails(post('client1', true, { scheduledAt: hours(0.005), expiresAt: hours(0.005) })) // less than a minute ahead
     await assertFails(post('client1', true, { expiresAt: hours(24) })) // the request must stay open exactly until the appointment
     await assertFails(post('client1', true, { description: 'Too short' }))
+    await assertFails(post('client1', true, { description: 'nineteen chars long' })) // 19 characters
     await assertFails(post('client1', true, { categoryId: 'nope', matchKey: `nope|${CELL}` }))
     await assertFails(post('client1', true, { workersNeeded: 0 }))
     await assertFails(post('client1', true, { workersNeeded: 11 }))
