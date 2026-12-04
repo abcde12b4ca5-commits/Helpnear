@@ -112,6 +112,16 @@ export function searchCities(list: Place[], text: string, limit = 8): Place[] {
   return [...starts.sort((a, b) => a.city.length - b.city.length), ...inside].slice(0, limit)
 }
 
+/**
+ * Which city a map pin belongs to: the current one while the pin is still within `maxMiles` of it, otherwise the closest listed city
+ * if that one is within `maxMiles`, otherwise null (a spot we do not cover). Pure, so it can be tested without a browser.
+ */
+export function placeForPin(current: Place | null, list: Place[], pin: { lat: number; lng: number }, maxMiles: number): Place | null {
+  if (current && haversineMiles(current.lat, current.lng, pin.lat, pin.lng) <= maxMiles) return current
+  const near = nearestPlace(list, pin.lat, pin.lng)
+  return near && haversineMiles(near.lat, near.lng, pin.lat, pin.lng) <= maxMiles ? near : null
+}
+
 /** The listed city closest to a point (brute force over about 30,000 cities, a few milliseconds). Null if the list is empty. */
 export function nearestPlace(list: Place[], lat: number, lng: number): Place | null {
   let best: Place | null = null, bestD = Infinity

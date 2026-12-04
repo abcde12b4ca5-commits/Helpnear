@@ -3,7 +3,7 @@ import PageHeader from '../components/PageHeader'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { findBlockedKeyword, getAppConfig, getCategories } from '../lib/catalog'
-import { CELL_PRECISION, encodeGeohash, haversineMiles } from '../lib/geo'
+import { CELL_PRECISION, encodeGeohash, haversineMiles, loadCities, placeForPin } from '../lib/geo'
 import { firstContactProblem } from '../lib/contactGuard'
 import { MAX_PHOTOS, compressImage } from '../lib/photos'
 import PlacePicker from '../components/PlacePicker'
@@ -16,6 +16,7 @@ import type { Category, Urgency } from '../lib/types'
 
 const MapPicker = lazy(() => import('../components/MapPicker'))
 const MAX_PIN_MILES = 30 // the pin must be near the chosen city
+const US_CENTER = { lat: 39.5, lng: -98.35 } // the map starts on the whole country until a city is picked or the person taps
 
 const isPermissionDenied = (e: unknown) => typeof e === 'object' && e !== null && (e as { code?: string }).code === 'permission-denied'
 
@@ -71,11 +72,24 @@ export default function NewRequest() {
       patch(key, { images: [...cur.images, ...added] })
     } catch (err) { setError(err instanceof Error ? err.message : friendlyError(err)) }
   }
+  // The map is the main way to say where the work is: the pin decides the city, state and zip (nearest listed city). Nothing leaves the browser.
+  useEffect(() => { loadCities().catch(() => undefined) }, []) // warm the city list so the first tap answers at once
+  async function onMapPick(c: { lat: number; lng: number }) {
+    try {
+      const found = placeForPin(place, await loadCities(), c, MAX_PIN_MILES)
+      if (found) { setPlace(found); setPin(c); setError(''); return }
+      setPin(null); setError('Helpnear does not cover this spot yet (no city within 30 miles). Search your city above, or move the pin.')
+    } catch { setPin(null); setError('Could not load the city list. Check your connection and try again.') }
+  }
+  function pickCity(p: Place) {
+    setPlace(p)
+    setPin((cur) => (cur && haversineMiles(p.lat, p.lng, cur.lat, cur.lng) <= MAX_PIN_MILES ? cur : null)) // a pin left in another city would be refused
+  }
   function useMyPin() {
     if (!('geolocation' in navigator)) { setError('Your browser cannot share your location. Tap the map instead.'); return }
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
-      (pos) => { setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }); setLocating(false) },
+      (pos) => { setLocating(false); void onMapPick({ lat: pos.coords.latitude, lng: pos.coords.longitude }) },
       () => { setLocating(false); setError('Location is turned off for this site. Tap the map to mark your home instead.') },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
     )
@@ -84,7 +98,7 @@ export default function NewRequest() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!user) return
-    if (!place) { setError('Choose the city where the work is, or tap "Use my location".'); return }
+    if (!place) { setError('Tap your home on the map, or search your city.'); return }
     const at = new Date(when)
     if (!when || Number.isNaN(at.getTime())) { setError('Choose the date and time you want the work done.'); return }
     if (at.getTime() < Date.now() + MIN_LEAD_MINUTES * 60_000) { setError(`Choose a time at least ${MIN_LEAD_MINUTES} minutes from now.`); return }
@@ -126,7 +140,6 @@ export default function NewRequest() {
   const whenDate = when ? new Date(when) : null
   const whenLabel = whenDate && !Number.isNaN(whenDate.getTime()) ? whenDate.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-'
   const missing: string[] = []
-  if (!place) missing.push('city')
   positions.forEach((p, i) => {
     const pre = positions.length > 1 ? `Group ${i + 1}: ` : ''
     if (!p.categoryId) missing.push(`${pre}service`)
@@ -134,7 +147,7 @@ export default function NewRequest() {
     if (p.description.trim().length < 20) missing.push(`${pre}details (${p.description.trim().length}/20 characters)`)
   })
   if (!when) missing.push('date and time')
-  if (place && !pin) missing.push('your home on the map')
+  if (!pin) missing.push('your home on the map')
   if (addressDetails.trim().length < 10) missing.push(`address details (${addressDetails.trim().length}/10 characters)`)
   if (landmark.trim().length < 3) missing.push('a landmark')
   return (
@@ -142,7 +155,7 @@ export default function NewRequest() {
     <form onSubmit={submit} className="space-y-5">
       <PageHeader eyebrow="New request" title="Post a request" sub="Tell us what, where and when. Workers who cover your city are notified." />
       <div className="hn-in max-w-xl" style={{ ['--i' as string]: 1 }}>
-        <PlacePicker id="place" label="Where is the work?" hint="Pick your city first. Workers only see this area. Your exact home is marked below and is shared only with the worker you agree with." onPick={setPlace} onLocated={(p, c) => { if (haversineMiles(p.lat, p.lng, c.lat, c.lng) <= MAX_PIN_MILES) setPin(c) }} />
+        <PlacePicker id="place" label="Where is the work?" hint="Search your city, or just tap your home on the map below and the city fills in by itself. Workers only see the area. Your exact home is shared only with the worker you agree with." onPick={pickCity} onLocated={(p, c) => { if (haversineMiles(p.lat, p.lng, c.lat, c.lng) <= MAX_PIN_MILES) setPin(c) }} />
         {place && <p className="mt-1 text-sm text-ok" style={{ color: 'var(--ok)' }} role="status">✓ {place.city}, {place.state}</p>}
       </div>
 
@@ -207,18 +220,16 @@ export default function NewRequest() {
           <h2 id="where" className="text-2xl">Where exactly?</h2>
           <p className="text-xs text-mu">Private. Shown only to the worker you agree with, after you agree. Never shown to other workers or on the site.</p>
         </div>
-        {place ? (
-          <div className="space-y-2">
-            <p className="text-sm">Tap the map on your home, or drag the pin. Zoom in for accuracy.</p>
-            <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
-              <MapPicker center={{ lat: place.lat, lng: place.lng }} value={pin} onChange={setPin} label="Map: mark your home" />
-            </Suspense>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={btnGhost} onClick={useMyPin} disabled={locating}>{locating ? 'Finding you...' : 'Use my current location'}</button>
-              <span className="text-sm" role="status" style={{ color: pin ? 'var(--ok)' : undefined }}>{pin ? '✓ Home marked on the map' : 'Not marked yet'}</span>
-            </div>
+        <div className="space-y-2">
+          <p className="text-sm">Zoom in and tap your home on the map, or drag the pin. The city fills in by itself.</p>
+          <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
+            <MapPicker center={place ?? US_CENTER} zoom={place ? 13 : 4} minPinZoom={12} focus={place} value={pin} onChange={(c) => void onMapPick(c)} label="Map: mark your home" />
+          </Suspense>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={btnGhost} onClick={useMyPin} disabled={locating}>{locating ? 'Finding you...' : 'Use my current location'}</button>
+            <span className="text-sm" role="status" style={{ color: pin ? 'var(--ok)' : undefined }}>{pin && place ? `✓ Home marked: ${place.city}, ${place.state}` : 'Not marked yet'}</span>
           </div>
-        ) : <p className="text-sm text-mu">Choose your city above first, then the map appears.</p>}
+        </div>
         <Field label="Address details" htmlFor="addr" hint="Street, building, floor, apartment, gate or entrance. At least 10 characters.">
           <textarea id="addr" required minLength={10} maxLength={300} rows={3} className={input} value={addressDetails} onChange={(e) => setAddressDetails(e.target.value)} />
         </Field>
