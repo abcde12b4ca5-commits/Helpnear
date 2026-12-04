@@ -43,7 +43,7 @@ export async function getPost(env: PagesEnv, slug: string): Promise<Post | null>
 }
 
 const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '')
-const imgTag = (p: { imageUrl: string; imageAlt: string }, cls = '') => (p.imageUrl.startsWith('https://images.pexels.com/') || p.imageUrl.startsWith('/') ? `<img class="${cls}" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.imageAlt)}" loading="lazy" width="800" height="533">` : '')
+const imgTag = (p: { imageUrl: string; imageAlt: string }, cls = '') => (p.imageUrl.startsWith('https://images.pexels.com/') || (p.imageUrl.startsWith('/') && !p.imageUrl.startsWith('//') && !p.imageUrl.includes('\\')) ? `<img class="${cls}" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.imageAlt)}" loading="lazy" width="800" height="533">` : '')
 
 const POPULAR_CITIES = CITIES.slice(0, 8)
 const cityList = () => `<ul class="cities">${POPULAR_CITIES.map((c) => `<li><a href="/locations/${c.slug}/">${escapeHtml(c.name)}, ${c.state}</a></li>`).join('')}</ul>`

@@ -216,11 +216,11 @@ service cloud.firestore {
         && !(userDoc().get('frozenUntil', request.time) > request.time)
         && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
         && str(request.resource.data.categoryId, 1, 60)
-        && str(request.resource.data.categoryName, 1, 80)
+        && str(request.resource.data.categoryName, 1, 80) && noContact(request.resource.data.categoryName)
         && str(request.resource.data.title, 5, 100) && noContact(request.resource.data.title)
         && str(request.resource.data.description, 30, 2000) && noContact(request.resource.data.description)
         && request.resource.data.urgency in ['asap', 'this_week', 'flexible']
-        && str(request.resource.data.budgetRange, 0, 40)
+        && str(request.resource.data.budgetRange, 0, 40) && noContact(request.resource.data.budgetRange) // shown to every worker in the feed: must not carry a phone number
         && str(request.resource.data.zip, 5, 5) && request.resource.data.zip.matches('^[0-9]{5}$')
         && str(request.resource.data.city, 1, 80) && str(request.resource.data.state, 2, 2)
         && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
@@ -626,7 +626,7 @@ service cloud.firestore {
         && request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'agreed', 'confirmed', 'reopened', 'cancelled_by_client']
         && request.resource.data.fromId == uid()
         && request.resource.data.read == false
-        && str(request.resource.data.message, 1, 140)
+        && str(request.resource.data.message, 1, 140) && noContact(request.resource.data.message) // free text shown to the other side: same contact guard as every other text
         && request.resource.data.createdAt == request.time
         && notifId.matches(request.resource.data.requestId + '_.*')
         && (

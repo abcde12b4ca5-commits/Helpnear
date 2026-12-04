@@ -42,3 +42,15 @@ Everything here is off until the admin turns on **Admin > Settings > الباق�
 
 ## Not built
 - Subscriptions that renew by themselves, a "free jobs per month" option, receipts by e-mail, and a way for an admin to give a person free jobs from the screen (for now edit `bought` in `billing/{userId}`).
+
+## Payment currency (added after the launch review)
+
+Dodo reports `total_amount` in the **payer's** currency (smallest unit) and gives `currency` separately; with Adaptive Currency a customer can pay in EGP, JPY and so on.
+The Worker therefore credits a plan only when `currency` is `USD` **and** `total_amount >= chargeCents`. Any other currency is never credited automatically:
+the admins get a push ("عملة الدفع ليست الدولار") and decide by hand. So **keep Adaptive Currency switched off for the plan product** in the Dodo dashboard,
+otherwise every Egyptian buyer who is offered local pricing will pay and not be credited until an admin reviews it.
+
+Known limits that remain (not fixed in code, on purpose):
+- A refund or chargeback at Dodo does not take the jobs back (the webhook event names were not verified against a live account, so no guess was coded).
+- Dodo's fee is 4% + 40 cents per transaction, so keep the cheapest pack at $5 or more (the Worker default `DODO_MIN_CENTS` is 100; set it to 500 as a variable).
+- Cancelling after the price was agreed gives the job back but also creates a `late_cancel` strike (see `worker/src/policy.ts`); this deters, it does not make cheating impossible.
