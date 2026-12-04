@@ -61,19 +61,35 @@ export async function getAccessToken(sa: ServiceAccount): Promise<string> {
   return json.access_token
 }
 
-export function resetAccessTokenCache() { tokenCache = null }
+export function resetAccessTokenCache() { tokenCache = null; jwksCache = null }
 
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
 let jwksCache: { keys: Jwk[]; at: number } | null = null
+const JWKS_TTL_MS = 3600_000
+/** A token with an unknown kid may trigger a refetch at most this often, so random kids cannot turn every request into a call to Google. */
+const JWKS_UNKNOWN_KID_REFETCH_MS = 60_000
 
 async function getFirebaseKey(kid: string): Promise<CryptoKey | null> {
-  if (!jwksCache || Date.now() - jwksCache.at > 3600_000 || !jwksCache.keys.some((k) => k.kid === kid)) {
+  const age = jwksCache ? Date.now() - jwksCache.at : Infinity
+  const known = jwksCache?.keys.some((k) => k.kid === kid) ?? false
+  if (!jwksCache || age > JWKS_TTL_MS || (!known && age > JWKS_UNKNOWN_KID_REFETCH_MS)) {
     const res = await fetch(JWKS_URL)
     if (!res.ok) throw new Error(`jwks HTTP ${res.status}`)
     jwksCache = { keys: ((await res.json()) as { keys: Jwk[] }).keys, at: Date.now() }
   }
   const jwk = jwksCache.keys.find((k) => k.kid === kid)
   return jwk ? importJwk(jwk) : null
+}
+
+/** Request body as a plain object. Anything else (bad JSON, null, an array, a string, more than 100 KB) becomes {} so the caller answers 400, never a crash. */
+export async function readJson(req: Request): Promise<Record<string, unknown>> {
+  let text: string
+  try { text = await req.text() } catch { return {} }
+  if (text.length > 100_000) return {}
+  try {
+    const v: unknown = JSON.parse(text)
+    return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+  } catch { return {} }
 }
 
 export interface VerifiedUser { uid: string; emailVerified: boolean }

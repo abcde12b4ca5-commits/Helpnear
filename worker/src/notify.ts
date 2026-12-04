@@ -1,6 +1,6 @@
 // POST /notify: events that have no other server step, so the admin's phone still hears about them. The caller is verified and the event is checked
 // against the real data (a user cannot make the admin's phone buzz with something that did not happen), once per event, with a daily cap per caller.
-import { docsUrl, fsFetch, fsString, fsTime, parseServiceAccount, verifyIdToken, type Env } from './google'
+import { docsUrl, fsFetch, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env } from './google'
 import { firstTime, pushToAdmins } from './push'
 
 const json = (body: unknown, status: number, cors: Record<string, string>) =>
@@ -13,7 +13,7 @@ export async function handleNotify(req: Request, env: Env, cors: Record<string, 
   if (!auth.startsWith('Bearer ')) return json({ error: 'unauthorized' }, 401, cors)
   let user
   try { user = await verifyIdToken(auth.slice(7), env.FIREBASE_PROJECT_ID) } catch { return json({ error: 'unauthorized' }, 401, cors) }
-  const b = (await req.json().catch(() => ({}))) as { event?: string; requestId?: string; workerId?: string }
+  const b = (await readJson(req)) as { event?: string; requestId?: string; workerId?: string }
   const sa = parseServiceAccount(env)
   const base = docsUrl(env.FIREBASE_PROJECT_ID)
 

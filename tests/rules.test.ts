@@ -226,6 +226,11 @@ describe('requests', () => {
     await assertSucceeds(post('client1'))
     await assertFails(post('client1'))
   })
+  it('refuses contact details in the budget or the category name (both are shown to every worker in the feed)', async () => {
+    await assertFails(post('client1', true, { budgetRange: 'call 0101 234 5678' }))
+    await assertFails(post('client1', true, { categoryName: 'Cleaning wa.me/20101234567' }))
+    await assertSucceeds(post('client1', true, { budgetRange: '$100-$150' }))
+  })
   it('blocks out-of-bound fields (claimsCount, promoted, expiry, disabled category, worker count)', async () => {
     await assertFails(post('client1', true, { claimsCount: 5 }))
     await assertFails(post('client1', true, { promoted: true }))
@@ -571,6 +576,12 @@ describe('notifications', () => {
     await assertFails(notif('w2', 'client1')) // no claim on r2
     await assertFails(notif('w1', 'client2')) // not the request owner
     await assertFails(notif('w1', 'client1', { fromId: 'w2' }))
+  })
+  it('refuses contact details hidden in the notification text (the guard cannot be bypassed through notifications)', async () => {
+    await assertFails(notif('w1', 'client1', { message: 'call me on 01012345678' }))
+    await assertFails(notif('w1', 'client1', { message: 'my whatsapp is the same as on my profile' }))
+    await assertFails(notif('client1', 'w1', { type: 'agreed', message: 'visit www.example.com' }))
+    await assertSucceeds(notif('w1', 'client1', { message: 'Ahmed accepted your request: Fix a leaking tap' }))
   })
   it('lets the client notify a worker on their request (not the other way round)', async () => {
     await assertSucceeds(notif('client1', 'w1', { type: 'agreed' }))

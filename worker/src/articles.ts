@@ -1,6 +1,6 @@
 // Blog articles: AI drafting (Cloudflare Workers AI, no key needed), stock photo lookup (Pexels, optional key), publishing, and the daily schedule.
 // Everything an admin triggers is checked against admins/{uid} first. The schedule only ever writes DRAFTS unless the admin chose "auto-publish".
-import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, verifyIdToken, type Env, type FsFields } from './google'
+import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields } from './google'
 import { buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, gatePasses, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
 
 export const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
@@ -165,7 +165,7 @@ async function requireAdmin(req: Request, env: Env, cors: Cors): Promise<Respons
   return admin.ok ? null : json({ error: 'admins only' }, 403, cors)
 }
 const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.trim().slice(0, n) : '')
-async function body(req: Request): Promise<Record<string, unknown>> { try { return (await req.json()) as Record<string, unknown> } catch { return {} } }
+async function body(req: Request): Promise<Record<string, unknown>> { return readJson(req) }
 const fail = (e: unknown, cors: Cors) => json({ error: e instanceof Error ? e.message : 'failed' }, 500, cors)
 
 export async function handleAngles(req: Request, env: Env, cors: Cors): Promise<Response> {

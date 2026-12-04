@@ -79,7 +79,7 @@ const billingDoc = (over: Record<string, unknown> = {}) => ({
 const configDoc = (over: Record<string, unknown> = {}) => ({ name: `${D}/config/app`, fields: { feesEnabled: bool(true), freeJobsWorker: i(10), freeJobsClient: i(10), ...over } })
 const userDoc = (role = 'worker', status = 'active') => ({ name: `${D}/users/w1`, fields: { role: s(role), status: s(status) } })
 const pkgDoc = (over: Record<string, unknown> = {}) => ({ name: `${D}/packages/pkg1`, fields: { name: s('Starter'), role: s('worker'), jobs: i(20), priceCents: i(1500), active: bool(true), ...over } })
-const succeeded = (over: Record<string, unknown> = {}) => ({ status: 'succeeded', metadata: { invoiceId: INV, userId: 'w1', side: 'worker', packageId: 'pkg1' }, total_amount: 1500, checkout_session_id: 'cks_1', ...over })
+const succeeded = (over: Record<string, unknown> = {}) => ({ status: 'succeeded', metadata: { invoiceId: INV, userId: 'w1', side: 'worker', packageId: 'pkg1' }, total_amount: 1500, currency: 'USD', checkout_session_id: 'cks_1', ...over })
 const event = { type: 'payment.succeeded', data: { payment_id: 'pay_1' } }
 
 describe('Dodo webhook signature', () => {
@@ -148,6 +148,16 @@ describe('Dodo webhook', () => {
       expect(await res.json()).toEqual({ ignored: 'amount' })
       expect(commits(calls)).toHaveLength(0)
       expect(calls.some((x) => x.url.includes('fcm.googleapis.com'))).toBe(true)
+    }
+  })
+
+  it('does not credit a payment made in another currency even when the number looks big enough, and alerts the admin', async () => {
+    for (const currency of ['JPY', 'EGP', undefined]) {
+      const calls = fake({ payment: succeeded({ total_amount: 5000, currency }), docs: { [`invoices/${INV}`]: invoiceDoc(), 'billing/w1': billingDoc() } })
+      const res = await handleDodoWebhook(await webhookReq(event), env(), {})
+      expect(await res.json()).toEqual({ ignored: 'currency' })
+      expect(commits(calls)).toHaveLength(0)
+      expect(calls.some((c) => c.url.includes('fcm.googleapis.com'))).toBe(true)
     }
   })
 

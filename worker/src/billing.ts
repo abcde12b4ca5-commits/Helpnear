@@ -6,7 +6,7 @@
 // The invoice is the lock: it is paid at most once (update-time precondition), so retries and duplicate webhooks cannot credit twice.
 import { afterPurchase, EMPTY_BILLING, type BillingDoc, type Side } from '../../src/lib/billingMath'
 import type { AppConfig } from '../../src/lib/types'
-import { docsUrl, fsBool, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
+import { docsUrl, fsBool, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
 import { firstTime, pushToAdmins, pushToUser } from './push'
 
 const json = (body: unknown, status: number, cors: Record<string, string>) =>
@@ -74,7 +74,7 @@ export async function handleCheckout(req: Request, env: Env, cors: Record<string
   let user
   try { user = await verifyIdToken(auth.slice(7), env.FIREBASE_PROJECT_ID) } catch { return json({ error: 'unauthorized' }, 401, cors) }
   if (!env.DODO_API_KEY || !env.DODO_PRODUCT_ID) return json({ error: 'payments are not set up yet' }, 503, cors)
-  const body = (await req.json().catch(() => ({}))) as { packageId?: string }
+  const body = (await readJson(req)) as { packageId?: string }
   if (!body.packageId || !PACKAGE_ID.test(body.packageId)) return json({ error: 'choose a plan' }, 400, cors)
 
   const sa = parseServiceAccount(env)
@@ -155,7 +155,7 @@ export async function verifyWebhook(raw: string, h: { id: string | null; timesta
   return false
 }
 
-interface DodoPayment { status?: string; metadata?: Record<string, string>; total_amount?: number; checkout_session_id?: string }
+interface DodoPayment { status?: string; metadata?: Record<string, string>; total_amount?: number; currency?: string; checkout_session_id?: string }
 
 export async function handleDodoWebhook(req: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   if (!env.DODO_WEBHOOK_SECRET || !env.DODO_API_KEY) return json({ error: 'payments are not set up yet' }, 503, cors) // fail closed
@@ -187,6 +187,13 @@ export async function handleDodoWebhook(req: Request, env: Env, cors: Record<str
 
     // The amount really paid must cover the invoice; a cheaper payment (for example through a payment link with copied metadata) never credits it.
     const charge = fsNum(invoice.fields, 'chargeCents')
+    // total_amount is in the PAYER's currency (smallest unit). With adaptive currency a payment of 100 yen or 100 piastres would look like 100 cents,
+    // so anything that is not USD is never auto-credited: the admin is alerted and decides by hand. (Keep Adaptive Currency off for the plan product.)
+    if (payment.currency !== 'USD') {
+      console.error('plan payment currency is not USD', invoiceId, payment.currency)
+      await alert('عملة الدفع ليست الدولار، راجع الدفعة يدويًا')
+      return json({ ignored: 'currency' }, 200, cors)
+    }
     if (typeof payment.total_amount !== 'number' || payment.total_amount < charge) {
       console.error('plan payment amount mismatch', invoiceId, payment.total_amount, charge)
       await alert('المبلغ المدفوع لا يطابق الفاتورة')

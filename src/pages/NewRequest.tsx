@@ -90,7 +90,7 @@ export default function NewRequest() {
     if (haversineMiles(place.lat, place.lng, pin.lat, pin.lng) > MAX_PIN_MILES) { setError(`The pin is too far from ${place.city}. Move it to your home, or choose the right city.`); return }
     if (addressDetails.trim().length < 10) { setError('Write the address details (street, building, floor, gate or apartment).'); return }
     if (landmark.trim().length < 3) { setError('Add a landmark so the worker can find you (for example "blue gate next to the pharmacy").'); return }
-    const contactProblem = firstContactProblem({ 'Address details': addressDetails, Landmark: landmark, ...Object.fromEntries(positions.flatMap((p, i) => [[`Title ${i + 1}`, p.title], [`Details ${i + 1}`, p.description]])) })
+    const contactProblem = firstContactProblem({ 'Address details': addressDetails, Landmark: landmark, Budget: budget, ...Object.fromEntries(positions.flatMap((p, i) => [[`Title ${i + 1}`, p.title], [`Details ${i + 1}`, p.description]])) })
     if (contactProblem) { setError(contactProblem); return }
     if (total > MAX_TOTAL_WORKERS) { setError(`You can ask for at most ${MAX_TOTAL_WORKERS} workers in one post.`); return }
     for (const [i, p] of positions.entries()) {

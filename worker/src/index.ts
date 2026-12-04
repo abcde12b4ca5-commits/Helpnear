@@ -9,7 +9,7 @@ import { handleAngles, handleGenerate, handleImages, handlePublish, handleRunNow
 import { pushToAdmins, pushToUser } from './push'
 import { handleCheckout, handleDodoWebhook } from './billing'
 import { handleNotify } from './notify'
-import { docsUrl, fsBool, fsFetch, fsString, getAccessToken, parseServiceAccount, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
+import { docsUrl, fsBool, fsFetch, fsString, getAccessToken, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
 
 const APPCHECK_AUDIENCE = 'https://firebaseappcheck.googleapis.com/google.firebase.appcheck.v1.TokenExchangeService'
 const REQUEST_ID = /^[A-Za-z0-9-]{10,60}$/
@@ -58,7 +58,7 @@ export async function mintAppCheckToken(env: Env, sa: ServiceAccount): Promise<{
 }
 
 async function handleAppCheck(req: Request, env: Env, cors: Record<string, string>): Promise<Response> {
-  const { turnstileToken } = (await req.json().catch(() => ({}))) as { turnstileToken?: string }
+  const { turnstileToken } = (await readJson(req)) as { turnstileToken?: string }
   if (!turnstileToken || typeof turnstileToken !== 'string' || turnstileToken.length > 2048) return json({ error: 'missing token' }, 400, cors)
   if (!(await verifyTurnstile(turnstileToken, env.TURNSTILE_SECRET, req.headers.get('CF-Connecting-IP')))) return json({ error: 'verification failed' }, 403, cors)
   return json(await mintAppCheckToken(env, parseServiceAccount(env)), 200, cors)
@@ -89,12 +89,13 @@ async function handlePush(req: Request, env: Env, cors: Record<string, string>):
   try { user = await verifyIdToken(auth.slice(7), env.FIREBASE_PROJECT_ID) } catch { return json({ error: 'unauthorized' }, 401, cors) }
   if (env.REQUIRE_VERIFIED_EMAIL === 'true' && !user.emailVerified) return json({ error: 'email not verified' }, 403, cors)
 
-  const b = (await req.json().catch(() => ({}))) as { requestId?: string; event?: string; workerId?: string }
+  const b = (await readJson(req)) as { requestId?: string; event?: string; workerId?: string }
   if (!b.requestId || !REQUEST_ID.test(b.requestId)) return json({ error: 'bad request id' }, 400, cors)
   const requestId = b.requestId
   const event = (b.event ?? 'accepted') as PushEvent
+  // Own keys only: EVENTS['__proto__'] / ['constructor'] used to pass this check and skip every authorization step below.
+  if (typeof event !== 'string' || !Object.prototype.hasOwnProperty.call(EVENTS, event)) return json({ error: 'bad event' }, 400, cors)
   const spec = EVENTS[event]
-  if (!spec) return json({ error: 'bad event' }, 400, cors)
   const workerId = spec.caller === 'worker' ? user.uid : b.workerId
   if (!workerId || !USER_ID.test(workerId)) return json({ error: 'bad worker id' }, 400, cors)
 
@@ -137,7 +138,7 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
   try { user = await verifyIdToken(auth.slice(7), env.FIREBASE_PROJECT_ID) } catch { return json({ error: 'unauthorized' }, 401, cors) }
   if (env.REQUIRE_VERIFIED_EMAIL === 'true' && !user.emailVerified) return json({ error: 'email not verified' }, 403, cors)
 
-  const { requestId } = (await req.json().catch(() => ({}))) as { requestId?: string }
+  const { requestId } = (await readJson(req)) as { requestId?: string }
   if (!requestId || !REQUEST_ID.test(requestId)) return json({ error: 'bad request id' }, 400, cors)
 
   const sa = parseServiceAccount(env)

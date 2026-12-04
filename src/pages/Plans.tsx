@@ -44,8 +44,9 @@ export default function Plans() {
     setBusy(id); setError(null)
     try {
       const r = await startCheckout(id)
-      if (r.url) window.location.assign(r.url)
-      else setBusy(null)
+      // only ever follow a secure link to the payment page (never javascript: or http:)
+      if (r.url && /^https:\/\//i.test(r.url)) window.location.assign(r.url)
+      else { if (r.url) setError('The payment link was not valid. Please try again.'); setBusy(null) }
     } catch (e) { setError(friendlyError(e)); setBusy(null) }
   }
 
