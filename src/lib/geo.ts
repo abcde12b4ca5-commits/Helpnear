@@ -132,3 +132,48 @@ export function nearestPlace(list: Place[], lat: number, lng: number): Place | n
   }
   return best
 }
+
+// ---- Areas: neighborhoods inside a city (public/areas.json, built from scripts/areas-source.txt) ----
+/** A neighborhood. lat/lng are only used to move the map; matching is by name. */
+export interface Area { name: string; lat: number; lng: number }
+export const MAX_WORK_AREAS = 60 // keep in sync with firestore.rules (workers.areas size cap)
+export const areaKey = (p: { city: string; state: string }, area: string): string => `${placeKey(p)}|${area}`
+
+let areasCache: Record<string, [string, number, number][]> | null = null
+let areasLoading: Promise<Record<string, [string, number, number][]>> | null = null
+/** Loads the neighborhood list once (about 23 KB), only when a city is picked. A failure means "no areas": the whole city still works. */
+export function loadAreas(): Promise<Record<string, [string, number, number][]>> {
+  if (areasCache) return Promise.resolve(areasCache)
+  areasLoading ??= fetch('/areas.json')
+    .then((r) => { if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error('areas unavailable'); return r.json() as Promise<Record<string, [string, number, number][]>> })
+    .then((rows) => (areasCache = rows))
+    .catch((e) => { areasLoading = null; throw e })
+  return areasLoading
+}
+
+/** The neighborhoods of one city (empty when we have none for it). Pure. */
+export function areasOf(all: Record<string, [string, number, number][]>, p: { city: string; state: string }): Area[] {
+  return (all[placeKey(p)] ?? []).map(([name, lat, lng]) => ({ name, lat, lng }))
+}
+
+/**
+ * Does a request in `cities` mode reach this worker? The city must be one of theirs. If the worker listed neighborhoods for that city, the request
+ * must be in one of them; a request posted for the whole city (no area) always matches. Pure, so the feed and the tests share it.
+ */
+export function cityAreaMatches(worker: { cities?: string[]; areas?: string[] }, r: { city: string; state: string; area?: string }): boolean {
+  if (!worker.cities?.includes(placeKey(r))) return false
+  const prefix = `${placeKey(r)}|`
+  const chosen = (worker.areas ?? []).filter((a) => a.startsWith(prefix))
+  if (chosen.length === 0 || !r.area) return true
+  return chosen.includes(areaKey(r, r.area))
+}
+
+/** The neighborhood closest to a point, if one is within `maxMiles`. Used to suggest the area after the client taps the map. Pure. */
+export function nearestArea(list: Area[], pin: { lat: number; lng: number }, maxMiles = 3): Area | null {
+  let best: Area | null = null, bestD = Infinity
+  for (const a of list) {
+    const d = haversineMiles(a.lat, a.lng, pin.lat, pin.lng)
+    if (d < bestD) { bestD = d; best = a }
+  }
+  return best && bestD <= maxMiles ? best : null
+}

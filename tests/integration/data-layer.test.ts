@@ -28,14 +28,14 @@ const raw = async <T>(path: string) => { let d: T | undefined; await env.withSec
 const LAT = 29.7604, LNG = -95.3698
 const CELL = encodeGeohash(LAT, LNG)
 const worker = (cats: string[], over: Partial<WorkerDoc> = {}) => ({
-  displayName: 'Worker', bio: '', categories: cats, baseZip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, radiusMiles: 25, workMode: 'radius', cities: [],
+  displayName: 'Worker', bio: '', categories: cats, baseZip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, radiusMiles: 25, workMode: 'radius', cities: [], areas: [],
   matchKeys: matchKeysFor(cats, cellsCovering(LAT, LNG, 25)), confirmedCategories: cats, licenseNote: '', insuranceNote: '',
   ratingCount: 0, ratingAverage: 0, isListed: true, createdAt: Timestamp.now(), ...over,
 })
 const workerDoc = (cats: string[], over: Partial<WorkerDoc> = {}) => worker(cats, over) as unknown as WorkerDoc
 
 const input = (over: Partial<NewRequestInput> = {}, workersNeeded = 2): NewRequestInput => ({
-  clientId: 'client1', zip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, cell: CELL, urgency: 'asap', budgetRange: '$100-$200',
+  clientId: 'client1', zip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, cell: CELL, area: '', urgency: 'asap', budgetRange: '$100-$200',
   scheduledAt: new Date(Date.now() + 48 * 3600_000),
   location: { addressDetails: '12 Oak Street, apartment 4', landmark: 'Blue gate next to the pharmacy', pinLat: LAT, pinLng: LNG },
   positions: [{ categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded, title: 'Deep clean', description: 'Two bedroom apartment deep clean: kitchen, bathroom and all the floors', images: [] }],

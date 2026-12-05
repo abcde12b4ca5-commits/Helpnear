@@ -17,9 +17,26 @@ async function sha(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** Asks permission, registers the service worker, stores this device's FCM token under users/{uid}/tokens. */
-export async function enablePush(uid: string): Promise<'enabled' | 'denied'> {
-  if (await Notification.requestPermission() !== 'granted') return 'denied'
+const isStandalone = (): boolean => (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
+const isIOS = (): boolean => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+/**
+ * Where this device stands with phone alerts:
+ *  'unsupported' push is not set up on this site, or the browser cannot do it (nothing to show),
+ *  'install-first' an iPhone or iPad in Safari: Apple only lets a site that was added to the Home Screen send alerts,
+ *  'ask' the browser can do it and the person has not been asked yet, 'on' allowed, 'blocked' the person said no in the browser settings.
+ */
+export type PushStatus = 'unsupported' | 'install-first' | 'ask' | 'on' | 'blocked'
+export async function pushStatus(): Promise<PushStatus> {
+  if (!pushConfigured) return 'unsupported'
+  if (isIOS() && !isStandalone()) return 'install-first'
+  if (!(await pushSupported())) return 'unsupported'
+  if (Notification.permission === 'denied') return 'blocked'
+  return Notification.permission === 'granted' ? 'on' : 'ask'
+}
+
+/** Registers the service worker and stores this device's FCM token under users/{uid}/tokens (only when it is new for this device). */
+async function registerDevice(uid: string): Promise<{ registration: ServiceWorkerRegistration; stored: boolean } | null> {
   const cfg = new URLSearchParams({
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? '', authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? '',
     projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID ?? '', appId: import.meta.env.VITE_FIREBASE_APP_ID ?? '',
@@ -28,12 +45,42 @@ export async function enablePush(uid: string): Promise<'enabled' | 'denied'> {
   const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${cfg.toString()}`)
   const { getMessaging, getToken } = await import('firebase/messaging')
   const token = await getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: registration })
-  if (!token) return 'denied'
-  await setDoc(doc(db, `users/${uid}/tokens/${await sha(token)}`), { token, createdAt: serverTimestamp() })
+  if (!token) return null
+  const id = await sha(token)
+  const mark = `hn:push:${uid}`
+  let known = false
+  try { known = localStorage.getItem(mark) === id } catch { /* no storage: just write it */ }
+  if (!known) {
+    await setDoc(doc(db, `users/${uid}/tokens/${id}`), { token, createdAt: serverTimestamp() })
+    try { localStorage.setItem(mark, id) } catch { /* no storage */ }
+  }
+  return { registration, stored: !known }
+}
+
+/** Asks permission, registers this device and shows a first alert so the person sees that it works. */
+export async function enablePush(uid: string): Promise<'enabled' | 'denied'> {
+  if (await Notification.requestPermission() !== 'granted') return 'denied'
+  const done = await registerDevice(uid)
+  if (!done) return 'denied'
+  void done.registration.showNotification('Alerts are on', { body: 'You will get new requests, offers and job updates here, even when the site is closed.', icon: '/icon-192.png', vibrate: [120, 60, 120, 60, 240] } as NotificationOptions)
   return 'enabled'
 }
 
-export type PushEvent = 'accepted' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client'
+/** Signed-in people who already allowed alerts: keep this device's token fresh (browsers rotate tokens) without asking anything. Silent on every failure. */
+export async function refreshPushToken(uid: string): Promise<void> {
+  try {
+    if (!pushConfigured || !('Notification' in window) || Notification.permission !== 'granted' || !(await pushSupported())) return
+    await registerDevice(uid)
+  } catch { /* alerts keep working with the stored token */ }
+}
+
+/** The number on the installed app's icon (Android and iPhone home-screen apps). Quietly does nothing where the browser has no badges. */
+export function showAppBadge(count: number): void {
+  const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> }
+  try { void (count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.())?.catch(() => undefined) } catch { /* no badge support */ }
+}
+
+export type PushEvent = 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
 
 async function callWorker(path: string, body: Record<string, string>): Promise<void> {
   if (!WORKER_URL || !auth.currentUser) return

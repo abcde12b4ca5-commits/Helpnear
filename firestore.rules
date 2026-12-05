@@ -150,6 +150,7 @@ service cloud.firestore {
         && d.radiusMiles in [10, 25, 50]
         && d.workMode in ['radius', 'cities']
         && d.cities is list && d.cities.size() <= 10 && (d.workMode == 'radius' || d.cities.size() >= 1)
+        && d.areas is list && d.areas.size() <= 60 // neighborhoods inside the chosen cities ('TX|Austin|Hyde Park'); none = the whole city
         && d.matchKeys is list && d.matchKeys.size() >= 1 && d.matchKeys.size() <= 500
         && d.confirmedCategories is list && d.confirmedCategories.hasAll(d.categories)
         && str(d.licenseNote, 0, 200) && noContact(d.licenseNote)
@@ -160,14 +161,14 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if signedIn() && uid() == workerId
         && userDoc().role == 'worker'
-        && allKeys(['displayName','bio','categories','baseZip','city','state','lat','lng','radiusMiles','workMode','cities','matchKeys','confirmedCategories','licenseNote','insuranceNote','ratingCount','ratingAverage','isListed','createdAt'])
+        && allKeys(['displayName','bio','categories','baseZip','city','state','lat','lng','radiusMiles','workMode','cities','areas','matchKeys','confirmedCategories','licenseNote','insuranceNote','ratingCount','ratingAverage','isListed','createdAt'])
         && validWorker(request.resource.data)
         && request.resource.data.ratingCount == 0
         && request.resource.data.ratingAverage == 0
         && request.resource.data.isListed == true
         && request.resource.data.createdAt == request.time;
       allow update: if signedIn() && uid() == workerId
-        && changed().hasOnly(['displayName','bio','categories','baseZip','city','state','lat','lng','radiusMiles','workMode','cities','matchKeys','confirmedCategories','licenseNote','insuranceNote'])
+        && changed().hasOnly(['displayName','bio','categories','baseZip','city','state','lat','lng','radiusMiles','workMode','cities','areas','matchKeys','confirmedCategories','licenseNote','insuranceNote'])
         && validWorker(request.resource.data);
       allow update: if isAdmin() && changed().hasOnly(['isListed']);
       allow delete: if false;
@@ -214,18 +215,20 @@ service cloud.firestore {
         && request.resource.data.clientId == uid()
         && userDoc().role == 'client' && userDoc().status == 'active'
         && !(userDoc().get('frozenUntil', request.time) > request.time)
-        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
+        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','area','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
         && str(request.resource.data.categoryId, 1, 60)
-        && str(request.resource.data.categoryName, 1, 80)
+        && str(request.resource.data.categoryName, 1, 80) && noContact(request.resource.data.categoryName)
         && str(request.resource.data.title, 5, 100) && noContact(request.resource.data.title)
-        && str(request.resource.data.description, 30, 2000) && noContact(request.resource.data.description)
+        && str(request.resource.data.description, 20, 2000) && noContact(request.resource.data.description)
         && request.resource.data.urgency in ['asap', 'this_week', 'flexible']
-        && str(request.resource.data.budgetRange, 0, 40)
+        && str(request.resource.data.budgetRange, 0, 40) && noContact(request.resource.data.budgetRange) // shown to every worker in the feed: must not carry a phone number
         && str(request.resource.data.zip, 5, 5) && request.resource.data.zip.matches('^[0-9]{5}$')
         && str(request.resource.data.city, 1, 80) && str(request.resource.data.state, 2, 2)
         && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
         && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
         && str(request.resource.data.cell, 4, 4) && request.resource.data.cell.matches('^[0-9a-z]{4}$')
+        && str(request.resource.data.area, 0, 60) // neighborhood name ('' = whole city); shown to workers, so no contact details
+        && noContact(request.resource.data.area)
         && request.resource.data.workersNeeded is int
         && request.resource.data.workersNeeded >= 1 && request.resource.data.workersNeeded <= 10
         && request.resource.data.workersNeeded <= get(/databases/$(database)/documents/config/app).data.get('maxWorkersPerRequest', 10)
@@ -239,9 +242,9 @@ service cloud.firestore {
         && request.resource.data.promoted == false
         && request.resource.data.matchKey == request.resource.data.categoryId + '|' + request.resource.data.cell
         && request.resource.data.createdAt == request.time
-        // the client picks the date and time of the work: from 30 minutes to 30 days ahead. Workers can accept until then.
+        // the client picks the exact date and time of the work: from 1 minute (after posting) to 30 days ahead. Workers can accept until then.
         && request.resource.data.scheduledAt is timestamp
-        && request.resource.data.scheduledAt > request.time + duration.value(30, 'm')
+        && request.resource.data.scheduledAt > request.time + duration.value(1, 'm')
         && request.resource.data.scheduledAt <= request.time + duration.value(30, 'd')
         && request.resource.data.expiresAt == request.resource.data.scheduledAt
         && get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.enabled == true
@@ -623,10 +626,10 @@ service cloud.firestore {
       allow get, list: if signedIn() && uid() == userId;
       allow create: if verified()
         && allKeys(['type', 'requestId', 'fromId', 'message', 'read', 'createdAt'])
-        && request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'agreed', 'confirmed', 'reopened', 'cancelled_by_client']
+        && request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed']
         && request.resource.data.fromId == uid()
         && request.resource.data.read == false
-        && str(request.resource.data.message, 1, 140)
+        && str(request.resource.data.message, 1, 140) && noContact(request.resource.data.message) // free text shown to the other side: same contact guard as every other text
         && request.resource.data.createdAt == request.time
         && notifId.matches(request.resource.data.requestId + '_.*')
         && (
@@ -635,7 +638,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == userId
             && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.auth.uid)))
           // client -> worker
-          || (request.resource.data.type in ['agreed', 'confirmed', 'reopened', 'cancelled_by_client']
+          || (request.resource.data.type in ['agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed']
             && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
             && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(userId)))
         );

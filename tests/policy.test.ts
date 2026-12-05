@@ -33,7 +33,7 @@ function fakeFirestore(opts: { config?: Record<string, unknown>; queries?: Recor
       const q = body.structuredQuery
       const coll = q.from[0].collectionId as string
       const first = q.where.compositeFilter ? q.where.compositeFilter.filters[0].fieldFilter : q.where.fieldFilter
-      const key = `${coll}:${first.value.stringValue}`
+      const key = first.field.fieldPath === 'scheduledAt' ? `${coll}:reminders` : `${coll}:${first.value.stringValue}`
       return Response.json((opts.queries?.[key] ?? []).length ? opts.queries![key] : [{ readTime: 'x' }])
     }
     if (method === 'GET') {
@@ -122,6 +122,28 @@ describe('fair-use rules (scheduled)', () => {
     expect(commit.body.writes[1].update.fields.lastWorkerId.stringValue).toBe('W1')
     expect(calls.some((c) => c.url.includes('strikes?documentId=R1_W1_noresp'))).toBe(true)
     expect(calls.some((c) => c.url.includes('R2_W2'))).toBe(false) // already agreed: untouched
+  })
+
+  it('reminds the worker and the client before an agreed job, stores each reminder once and pushes their phones', async () => {
+    const soon = claim('R7', 'W7', { status: s('accepted'), clientAgreed: b(true), scheduledAt: t(NOW + 2 * 3_600_000 - 10 * 60_000) })
+    const calls = fakeFirestore({ queries: { 'claims:reminders': [soon] } })
+    const res = await runPolicy(env(), NOW)
+    expect(res.reminders).toBeGreaterThanOrEqual(2)
+    const ask = calls.find((c) => c.url.endsWith(':runQuery') && c.body.structuredQuery.where.compositeFilter.filters[0].fieldFilter.field.fieldPath === 'scheduledAt')!
+    const filters = ask.body.structuredQuery.where.compositeFilter.filters.map((f: any) => `${f.fieldFilter.field.fieldPath}:${f.fieldFilter.op}`)
+    expect(filters).toEqual(expect.arrayContaining(['status:EQUAL', 'clientAgreed:EQUAL'])) // only jobs the client agreed to
+    expect(calls.some((c) => c.url.includes('notifications/W7/items?documentId=R7_W7_remind2'))).toBe(true)
+    expect(calls.some((c) => c.url.includes('notifications/c1/items?documentId=R7_c1_remind2'))).toBe(true)
+    expect(calls.some((c) => c.url.includes('/users/W7/tokens'))).toBe(true) // the worker's phone is looked up
+    expect(calls.some((c) => c.url.includes('/users/c1/tokens'))).toBe(true) // and the client's
+  })
+
+  it('does not remind or push again when the reminder already exists (overlapping runs)', async () => {
+    const soon = claim('R7', 'W7', { status: s('accepted'), clientAgreed: b(true), scheduledAt: t(NOW + 2 * 3_600_000 - 10 * 60_000) })
+    const calls = fakeFirestore({ queries: { 'claims:reminders': [soon] }, existing: ['R7_W7_remind', 'R7_c1_remind'] })
+    const res = await runPolicy(env(), NOW)
+    expect(res.reminders).toBeUndefined()
+    expect(calls.some((c) => c.url.includes('/tokens'))).toBe(false)
   })
 
   it('does not record a no-response strike when the admin turned that off', async () => {

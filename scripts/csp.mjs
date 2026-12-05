@@ -22,7 +22,7 @@ export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useE
     ["default-src", "'self'"],
     ['script-src', ["'self'", ...scriptHashes.map(hash), 'https://challenges.cloudflare.com', 'https://apis.google.com', 'https://www.gstatic.com/firebasejs/', 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/'].join(' ')],
     ['style-src', ["'self'", ...styleHashes.map(hash)].join(' ')],
-    ['img-src', "'self' data: https://www.google.com/images/cleardot.gif https://images.pexels.com https://tile.openstreetmap.org"],
+    ['img-src', "'self' data: https://www.google.com/images/cleardot.gif https://images.pexels.com https://tile.openstreetmap.org https://server.arcgisonline.com"],
     ['font-src', "'self'"],
     ['connect-src', connect.join(' ')],
     ['frame-src', frames.join(' ')],

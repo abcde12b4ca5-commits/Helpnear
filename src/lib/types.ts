@@ -88,6 +88,8 @@ export interface WorkerDoc {
   /** 'radius': requests within radiusMiles of the base point. 'cities': requests posted in the cities listed in `cities` (keys like 'TX|Austin'). Older profiles have neither field: radius. */
   workMode?: 'radius' | 'cities'
   cities?: string[]
+  /** Neighborhoods inside those cities, keys like 'TX|Austin|Hyde Park'. A city with none listed here means the whole city. Older profiles: none. */
+  areas?: string[]
   /** `${categoryId}|${cell}` for every service x covered cell. Used for feed queries and push matching. */
   matchKeys: string[]
   confirmedCategories: string[]
@@ -109,6 +111,8 @@ export interface RequestDoc {
   lat: number
   lng: number
   cell: string
+  /** Neighborhood the client picked inside the city. Empty = the whole city / not listed. Older requests do not have it. */
+  area?: string
   workersNeeded: number
   /** Requests posted together share a groupId (one position per kind of worker). Older requests have neither field. */
   groupId?: string
@@ -188,7 +192,7 @@ export interface ReviewDoc {
   createdAt: Timestamp | null
 }
 
-export type NotificationType = 'system' | 'claim' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client'
+export type NotificationType = 'system' | 'claim' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client' | 'reviewed'
 
 export interface NotificationDoc {
   id: string

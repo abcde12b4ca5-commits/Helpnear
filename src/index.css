@@ -400,3 +400,18 @@ button.ax-kpi:hover { border-color: var(--bd); }
 .hn-map { height: 18rem; width: 100%; border-radius: 1rem; border: 1px solid var(--ln, #ddd); overflow: hidden; z-index: 0; }
 .hn-pin span { display: block; width: 28px; height: 28px; background: var(--ye, #f5b800); border: 3px solid #1b1b1b; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0,0,0,.35); }
 .leaflet-container { font: inherit; }
+/* maps: controls, neighborhood labels, full screen (no inline styles anywhere: the site's CSP blocks them) */
+.hn-map { position: relative; }
+.hn-map.hn-map-full { position: fixed; inset: 0; height: 100%; width: 100%; border-radius: 0; border: 0; z-index: 1000; }
+.hn-mapctl { display: flex; flex-direction: column; gap: 4px; }
+.hn-mapbtn { background: #fff; color: #1b1b1b; border: 2px solid rgba(0,0,0,.35); border-radius: .5rem; padding: .35rem .6rem; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.25); min-height: 2.25rem; }
+.hn-mapbtn:hover, .hn-mapbtn:focus-visible { background: #f5f5f5; }
+.hn-mapbtn[aria-pressed="true"] { background: #1b1b1b; color: #fff; }
+.hn-pin span { animation: hn-drop .25s ease-out; }
+@keyframes hn-drop { from { transform: translateY(-14px) rotate(-45deg); opacity: 0 } to { transform: translateY(0) rotate(-45deg); opacity: 1 } }
+.hn-area-tip { background: #fff; color: #1b1b1b; border: 1px solid rgba(0,0,0,.4); border-radius: .4rem; font-size: .72rem; font-weight: 600; padding: .1rem .35rem; box-shadow: none; }
+.hn-area-tip::before { display: none; }
+.hn-area-tip.hn-sel { background: #f5b800; font-size: .8rem; }
+.hn-map:not(.hn-labels) .hn-area-tip:not(.hn-sel) { display: none; }
+.hn-areadot { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .hn-pin span { animation: none; } }

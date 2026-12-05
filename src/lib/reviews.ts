@@ -1,6 +1,8 @@
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { db } from './firebase'
 import { cached, clearCache } from './cache'
+import { sendNotification } from './notifications'
+import { notifyEvent } from './push'
 import type { ReviewDoc } from './types'
 
 /** Aggregates are computed on read (last 20 reviews) so they cannot be forged. Costs up to 20 reads per profile view. */
@@ -17,6 +19,9 @@ export function getWorkerReviews(workerId: string): Promise<{ items: ReviewDoc[]
 export async function createReview(args: { requestId: string; workerId: string; clientId: string; rating: number; text: string }) {
   await setDoc(doc(db, `reviews/${args.requestId}_${args.workerId}`), { ...args, createdAt: serverTimestamp() })
   clearCache(`reviews:${args.workerId}`) // the new review must show up right away
+  // the worker hears about it (best effort, after the review is saved)
+  await sendNotification({ toId: args.workerId, fromId: args.clientId, workerId: args.workerId, requestId: args.requestId, type: 'reviewed', message: `You got a new ${args.rating}-star review.` })
+  void notifyEvent('reviewed', args.requestId, args.workerId)
 }
 
 /** The review a client already left for this job, or null. */

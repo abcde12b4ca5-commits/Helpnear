@@ -160,7 +160,7 @@ describe('POST /push (client-side events) and /push-new', () => {
   const REQ = 'abcdefghij1234567890'
   const authed = async (claims: Record<string, unknown> = {}) => ({ authorization: `Bearer ${await idToken(claims)}` })
   const doc = (path: string, fields: Record<string, unknown>) => ({ name: `projects/proj/databases/(default)/documents/${path}`, fields })
-  const mock = (opts: { claimStatus?: string; owner?: string; log?: number } = {}) => {
+  const mock = (opts: { claimStatus?: string; owner?: string; log?: number; reqFields?: Record<string, unknown>; workerRows?: unknown[]; claimOnly?: string } = {}) => {
     const sent: { token: string; title: string }[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') return new Response('{}')
@@ -168,12 +168,12 @@ describe('POST /push (client-side events) and /push-new', () => {
       if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
       if (url.includes(`/requests/${REQ}/claims/worker9`)) return Response.json({ fields: { status: { stringValue: opts.claimStatus ?? 'confirmed' } } })
       if (url.includes('/pushLog?')) return new Response('{}', { status: opts.log ?? 200 })
-      if (url.endsWith(`/requests/${REQ}`)) return Response.json({ fields: { clientId: { stringValue: opts.owner ?? 'user1' }, title: { stringValue: 'Clean my house' }, categoryName: { stringValue: 'Cleaning' }, status: { stringValue: 'open' }, matchKey: { stringValue: 'cleaning|9vk1' } } })
+      if (url.endsWith(`/requests/${REQ}`)) return Response.json({ fields: { clientId: { stringValue: opts.owner ?? 'user1' }, title: { stringValue: 'Clean my house' }, categoryName: { stringValue: 'Cleaning' }, status: { stringValue: 'open' }, matchKey: { stringValue: 'cleaning|9vk1' }, ...opts.reqFields } })
       if (url.endsWith(':runQuery')) {
         const body = JSON.parse(String(init?.body)) as { structuredQuery: { where: { fieldFilter: { op: string; value: { stringValue: string } } } } }
         expect(body.structuredQuery.where.fieldFilter.op).toBe('ARRAY_CONTAINS')
         expect(body.structuredQuery.where.fieldFilter.value.stringValue).toBe('cleaning|9vk1')
-        return Response.json([
+        return Response.json(opts.workerRows ?? [
           { document: doc('workers/w1', { isListed: { booleanValue: true } }) },
           { document: doc('workers/w2', { isListed: { booleanValue: false } }) },
           { readTime: 'x' },
@@ -240,6 +240,56 @@ describe('POST /push (client-side events) and /push-new', () => {
     const res = await worker.fetch(post('/push-new', { requestId: grouped }, await authed()), env())
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ sent: 0, reason: 'already sent' })
+  })
+  const list = (...v: string[]) => ({ arrayValue: { values: v.map((stringValue) => ({ stringValue })) } })
+  const cityWorker = (id: string, cities: string[], areas: string[]) => ({ document: doc(`workers/${id}`, { isListed: { booleanValue: true }, workMode: { stringValue: 'cities' }, cities: list(...cities), areas: list(...areas) }) })
+  const austinReq = (area: string) => ({ city: { stringValue: 'Austin' }, state: { stringValue: 'TX' }, area: { stringValue: area } })
+
+  it('/push-new names the neighborhood and only pushes city workers who want that city and neighborhood', async () => {
+    const sent = mock({
+      reqFields: austinReq('Hyde Park'),
+      workerRows: [
+        cityWorker('wall', ['TX|Austin'], []), // whole city
+        cityWorker('whyde', ['TX|Austin'], ['TX|Austin|Hyde Park', 'TX|Austin|Zilker']), // this neighborhood
+        cityWorker('wzilker', ['TX|Austin'], ['TX|Austin|Zilker']), // another neighborhood only: not pushed
+        cityWorker('wdallas', ['TX|Dallas'], []), // another city that shares the map cell: not pushed
+        { document: doc('workers/wradius', { isListed: { booleanValue: true }, workMode: { stringValue: 'radius' } }) }, // radius workers: cell match as before
+      ],
+    })
+    const res = await worker.fetch(post('/push-new', { requestId: REQ }, await authed()), env())
+    expect(await res.json()).toEqual({ sent: 3, workers: 3 })
+    expect(sent.map((x) => x.token).sort()).toEqual(['tok-wall', 'tok-whyde', 'tok-wradius'])
+    expect(sent.every((x) => x.title === 'New request in Hyde Park, Austin')).toBe(true)
+  })
+  it('/push-new reaches everyone in the city when the client posted for the whole city', async () => {
+    const sent = mock({ reqFields: austinReq(''), workerRows: [cityWorker('wzilker', ['TX|Austin'], ['TX|Austin|Zilker'])] })
+    const res = await worker.fetch(post('/push-new', { requestId: REQ }, await authed()), env())
+    expect(await res.json()).toEqual({ sent: 1, workers: 1 })
+    expect(sent[0].title).toBe('New request in Austin')
+  })
+  it('/push-new never pushes more workers than the cap, even when more match', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => cityWorker(`w${i}`, ['TX|Austin'], []))
+    const sent = mock({ reqFields: austinReq(''), workerRows: rows })
+    const res = await worker.fetch(post('/push-new', { requestId: REQ }, await authed()), { ...env(), MAX_NEW_PUSH: '4' })
+    expect(await res.json()).toEqual({ sent: 4, workers: 4 })
+    expect(sent).toHaveLength(4)
+  })
+  it('pushes the client when the worker changes the price, and says so', async () => {
+    const sent = mock({ claimStatus: 'accepted' })
+    const res = await worker.fetch(post('/push', { requestId: REQ, event: 'quote_updated' }, await authed({ user_id: 'worker9', sub: 'worker9' })), env())
+    expect(res.status).toBe(200)
+    expect(sent[0]).toEqual({ token: 'tok-user1', title: 'A worker updated the price or scope. Please review it.' })
+  })
+  it('pushes the worker about a review only for a confirmed job, and the other side about a dispute only when it is one', async () => {
+    let sent = mock({ claimStatus: 'confirmed' })
+    expect((await worker.fetch(post('/push', { requestId: REQ, event: 'reviewed', workerId: 'worker9' }, await authed()), env())).status).toBe(200)
+    expect(sent).toEqual([{ token: 'tok-worker9', title: 'You got a new review' }])
+    mock({ claimStatus: 'accepted' })
+    expect((await worker.fetch(post('/push', { requestId: REQ, event: 'reviewed', workerId: 'worker9' }, await authed()), env())).status).toBe(409) // not confirmed: no fake review alert
+    expect((await worker.fetch(post('/push', { requestId: REQ, event: 'disputed_by_client', workerId: 'worker9' }, await authed()), env())).status).toBe(409) // not disputed
+    sent = mock({ claimStatus: 'disputed' })
+    expect((await worker.fetch(post('/push', { requestId: REQ, event: 'disputed_by_client', workerId: 'worker9' }, await authed()), env())).status).toBe(200)
+    expect(sent[0].title).toBe('The client asked an admin to review this job')
   })
   it('/push-new requires a verified token', async () => {
     mock()

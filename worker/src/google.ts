@@ -110,8 +110,10 @@ export async function fsFetch(sa: ServiceAccount, url: string, init: RequestInit
   return fetch(url, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
 }
 
-export type FsFields = Record<string, { stringValue?: string; booleanValue?: boolean; integerValue?: string; doubleValue?: number; timestampValue?: string }>
+export type FsFields = Record<string, { stringValue?: string; booleanValue?: boolean; integerValue?: string; doubleValue?: number; timestampValue?: string; arrayValue?: { values?: { stringValue?: string }[] } }>
 export const fsString = (f: FsFields | undefined, key: string): string => f?.[key]?.stringValue ?? ''
+/** A list of strings (an empty or missing field gives []). */
+export const fsStrings = (f: FsFields | undefined, key: string): string[] => (f?.[key]?.arrayValue?.values ?? []).map((v) => v.stringValue ?? '').filter(Boolean)
 export const fsBool = (f: FsFields | undefined, key: string): boolean => f?.[key]?.booleanValue === true
 export const fsNum = (f: FsFields | undefined, key: string, fallback = 0): number => {
   const v = f?.[key]

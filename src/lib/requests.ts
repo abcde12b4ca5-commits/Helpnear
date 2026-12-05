@@ -25,7 +25,7 @@ import { db } from './firebase'
 import { getAppConfig } from './catalog'
 import { clearCache } from './cache'
 import { BillingPausedError, getBilling, isPaused, readBilling, writeAccept, writeCancel } from './billing'
-import { haversineMiles, placeKey } from './geo'
+import { cityAreaMatches, haversineMiles } from './geo'
 import { sendNotification } from './notifications'
 import { notifyAdmin, notifyEvent, notifyNewRequest } from './push'
 import type { ClaimDoc, ClaimStatus, LocationDoc, PhotosDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
@@ -56,6 +56,8 @@ export interface NewRequestInput {
   lat: number
   lng: number
   cell: string
+  /** Neighborhood inside the city ('' = whole city). */
+  area: string
   urgency: Urgency
   budgetRange: string
   /** When the client wants the work done. The request stays open for workers until then. */
@@ -166,7 +168,7 @@ export async function loadFeed(worker: WorkerDoc, state: FeedState): Promise<{ i
   }))
   const now = Date.now()
   const items = pages.flat()
-    .filter((r) => r.expiresAt.toMillis() > now && (worker.workMode === 'cities' ? Boolean(worker.cities?.includes(placeKey(r))) : haversineMiles(worker.lat, worker.lng, r.lat, r.lng) <= worker.radiusMiles))
+    .filter((r) => r.expiresAt.toMillis() > now && (worker.workMode === 'cities' ? cityAreaMatches(worker, r) : haversineMiles(worker.lat, worker.lng, r.lat, r.lng) <= worker.radiusMiles))
     .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
   return { items, state: next, done: next.ended.every(Boolean) }
 }
@@ -255,7 +257,7 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
 export async function editQuote(args: { requestId: string; workerId: string; clientId: string; quotedCents: number; note: string }): Promise<void> {
   await updateDoc(claimRef(args.requestId, args.workerId), { quotedCents: args.quotedCents, note: args.note, clientAgreed: false })
   await sendNotification({ toId: args.clientId, fromId: args.workerId, workerId: args.workerId, requestId: args.requestId, type: 'claim', message: 'A worker updated the price or scope. Please review it.' })
-  void notifyEvent('accepted', args.requestId)
+  void notifyEvent('quote_updated', args.requestId)
 }
 
 /** Client agrees to the worker's price and scope. The worker can mark the job done only after this. */
@@ -308,6 +310,7 @@ export async function openDispute(c: ClaimDoc, by: 'worker' | 'client', reason: 
     toId: toWorker ? c.workerId : c.clientId, fromId: toWorker ? c.clientId : c.workerId, workerId: c.workerId, requestId: c.requestId,
     type: 'reopened', message: `The ${by} asked an admin to review: ${c.title}.`,
   })
+  void notifyEvent(by === 'client' ? 'disputed_by_client' : 'disputed_by_worker', c.requestId, by === 'client' ? c.workerId : undefined) // the other person's phone hears about it too
 }
 
 /** Either side cancels before the job is marked done. Frees the worker slot so another worker can accept.

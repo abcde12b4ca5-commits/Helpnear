@@ -143,7 +143,7 @@ export default function Feed() {
               <Pill tone="g">Workers {sel.claimsCount} of {sel.workersNeeded ?? 1}</Pill>
             </div>
             <h2 className="text-3xl">{sel.title}</h2>
-            <p className="text-sm text-mu">{sel.city}, {sel.state}{dist(sel) != null ? ` · ${dist(sel)} mi away` : ''}{sel.budgetRange ? ` · Budget ${sel.budgetRange}` : ''}</p>
+            <p className="text-sm text-mu">{sel.area ? `${sel.area}, ` : ''}{sel.city}, {sel.state}{dist(sel) != null ? ` · ${dist(sel)} mi away` : ''}{sel.budgetRange ? ` · Budget ${sel.budgetRange}` : ''}</p>
             <p className="whitespace-pre-line">{sel.description}</p>
             {sel.scheduledAt && <p className="rounded-xl bg-bg p-3 text-sm"><strong>Appointment: {formatWhen(sel.scheduledAt)}.</strong> The client chose this time. Accept only if you can be there.</p>}
             <p className="text-xs text-mu">You see the area now. The exact address, map pin and landmark are shared after the client agrees to your price.</p>

@@ -12,7 +12,8 @@ import { ensureAppCheck } from '../lib/firebase'
 import { getAppConfig } from '../lib/catalog'
 import { getUnreadCount } from '../lib/notifications'
 import { getBilling, isPaused } from '../lib/billing'
-import { listenForeground } from '../lib/push'
+import { listenForeground, refreshPushToken, showAppBadge } from '../lib/push'
+import PushPrompt from './PushPrompt'
 import { unlockAudio } from '../lib/sound'
 import { friendlyError } from '../lib/errors'
 import { btnGhost } from './ui'
@@ -48,7 +49,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [menuPath, setMenuPath] = useState<string | null>(null)
   const menuOpen = menuPath === pathname // closes automatically when the route changes
   useEffect(() => {
-    if (user && profile) getUnreadCount(user.uid).then(setUnread).catch(() => undefined)
+    if (user && profile) getUnreadCount(user.uid).then((n) => { setUnread(n); showAppBadge(n) }).catch(() => undefined)
   }, [user, profile])
   // Sound and push while the site is open: the first tap allows audio, and people who turned push on hear the site's chime for each new notification.
   useEffect(() => {
@@ -57,6 +58,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pointerdown', unlock)
   }, [])
   useEffect(() => { if (user && profile) void listenForeground().catch(() => undefined) }, [user, profile])
+  useEffect(() => { if (user && profile) void refreshPushToken(user.uid) }, [user, profile]) // people who allowed alerts keep working when the browser renews this device's token
   const [mountedAt] = useState(() => Date.now())
   // A signed-out visitor reading public pages (home, how it works, services, legal) does not need the maintenance flag, so they cost NO Firestore read.
   // It is loaded for signed-in users and on the sign-in / sign-up pages, and then reused from the browser cache for 5 minutes.
@@ -168,6 +170,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         )}
       </header>
       <VerifyBanner />
+      {user && profile && pathname !== '/notifications' && <PushPrompt uid={user.uid} />}
       {profile?.frozenUntil && profile.frozenUntil.toMillis() > mountedAt && (
         <div className="bg-danger-bg px-4 py-2 pt-20 text-center text-sm text-danger-tx" role="alert">
           Your account is limited until {profile.frozenUntil.toDate().toLocaleDateString('en-US')}{profile.frozenReason ? `: ${profile.frozenReason}` : '.'} You cannot {profile.role === 'worker' ? 'accept new requests' : 'post new requests'} until then. Contact support if you think this is a mistake.

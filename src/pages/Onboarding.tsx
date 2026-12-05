@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent } from 'react'
 import PageHeader from '../components/PageHeader'
 import { Link, useNavigate } from 'react-router-dom'
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
@@ -6,11 +6,14 @@ import { brand } from '../config/brand'
 import { db } from '../lib/firebase'
 import { useAuth } from '../lib/auth'
 import { getAppConfig, getCategories, DEFAULT_CONFIG } from '../lib/catalog'
-import { CELL_PRECISION, MAX_MATCH_KEYS, MAX_WORK_CITIES, RADIUS_OPTIONS, cellsCovering, encodeGeohash, loadCities, matchKeysFor, placeKey, type Place } from '../lib/geo'
+import { CELL_PRECISION, MAX_MATCH_KEYS, MAX_WORK_AREAS, MAX_WORK_CITIES, RADIUS_OPTIONS, areaKey, areasOf, cellsCovering, encodeGeohash, loadCities, matchKeysFor, placeKey, type Place } from '../lib/geo'
 import PlacePicker from '../components/PlacePicker'
+import { AreaMulti, useAreaMap } from '../components/AreaSelect'
 import { friendlyError } from '../lib/errors'
 import { ErrorBox, Field, Spinner, btn, btnGhost, input } from '../components/ui'
 import type { AppConfig, Category } from '../lib/types'
+
+const CoverageMap = lazy(() => import('../components/CoverageMap'))
 
 export default function Onboarding() {
   const { user, profile, worker, refresh } = useAuth()
@@ -26,7 +29,12 @@ export default function Onboarding() {
     if (worker?.workMode !== 'cities' || !worker.cities?.length) return
     loadCities().then((all) => setWorkCities(worker.cities!.map((k) => all.find((p) => placeKey(p) === k)).filter((p): p is Place => Boolean(p)))).catch(() => undefined)
   }, [worker])
+  const [workAreas, setWorkAreas] = useState<string[]>(worker?.areas ?? []) // 'TX|Austin|Hyde Park'; a city with none here = the whole city
+  const areaMap = useAreaMap(mode === 'cities' && workCities.length > 0)
   const regionState = mode === 'radius' ? center?.state : workCities[0]?.state
+  const removeCity = (c: Place) => { setWorkCities((l) => l.filter((x) => placeKey(x) !== placeKey(c))); setWorkAreas((l) => l.filter((k) => !k.startsWith(`${placeKey(c)}|`))) }
+  const toggleArea = (c: Place, name: string) => setWorkAreas((l) => { const k = areaKey(c, name); return l.includes(k) ? l.filter((x) => x !== k) : l.length >= MAX_WORK_AREAS ? l : [...l, k] })
+  const clearAreas = (c: Place) => setWorkAreas((l) => l.filter((k) => !k.startsWith(`${placeKey(c)}|`)))
   const addCity = (p: Place) => setWorkCities((l) => (l.some((x) => placeKey(x) === placeKey(p)) || l.length >= MAX_WORK_CITIES ? l : [...l, p]))
   const [confirmed, setConfirmed] = useState<string[]>(worker?.confirmedCategories ?? [])
   const [bio, setBio] = useState(worker?.bio ?? '')
@@ -53,6 +61,11 @@ export default function Onboarding() {
     toggle(selCats, setSelCats, id, Math.min(config.maxCategoriesPerWorker, 5))
   }
 
+  const pickedPoints = useMemo(() => {
+    if (!areaMap) return []
+    return workCities.flatMap((c) => areasOf(areaMap, c).filter((a) => workAreas.includes(areaKey(c, a.name))).map((area) => ({ city: c, area })))
+  }, [areaMap, workCities, workAreas])
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!user || !profile) return
@@ -68,7 +81,7 @@ export default function Onboarding() {
     setBusy(true); setError(null)
     const cleanName = name.trim()
     if (!cleanName) { setError('Please enter your name.'); return }
-    const base = { displayName: cleanName, bio: bio.trim(), categories: chosen, baseZip: home.zip, city: home.city, state: home.state, lat: home.lat, lng: home.lng, radiusMiles: mode === 'radius' ? radius : 25, workMode: mode, cities: mode === 'cities' ? workCities.map(placeKey) : [], matchKeys, confirmedCategories: confirmed.filter((c) => chosen.includes(c)), licenseNote: license.trim(), insuranceNote: insurance.trim() }
+    const base = { displayName: cleanName, bio: bio.trim(), categories: chosen, baseZip: home.zip, city: home.city, state: home.state, lat: home.lat, lng: home.lng, radiusMiles: mode === 'radius' ? radius : 25, workMode: mode, cities: mode === 'cities' ? workCities.map(placeKey) : [], areas: mode === 'cities' ? workAreas.filter((k) => workCities.some((c) => k.startsWith(`${placeKey(c)}|`))) : [], matchKeys, confirmedCategories: confirmed.filter((c) => chosen.includes(c)), licenseNote: license.trim(), insuranceNote: insurance.trim() }
     try {
       if (worker) await updateDoc(doc(db, `workers/${user.uid}`), base)
       else await setDoc(doc(db, `workers/${user.uid}`), { ...base, ratingCount: 0, ratingAverage: 0, isListed: true, createdAt: serverTimestamp() })
@@ -139,12 +152,21 @@ export default function Onboarding() {
         </>) : (<>
           <ul className="flex flex-wrap gap-2" aria-label="Your cities">
             {workCities.map((c) => (
-              <li key={placeKey(c)}><button type="button" className="hn-chipbtn" aria-label={`Remove ${c.city}, ${c.state}`} onClick={() => setWorkCities((l) => l.filter((x) => placeKey(x) !== placeKey(c)))}>{c.city}, {c.state} ✕</button></li>
+              <li key={placeKey(c)}><button type="button" className="hn-chipbtn" aria-label={`Remove ${c.city}, ${c.state}`} onClick={() => removeCity(c)}>{c.city}, {c.state} ✕</button></li>
             ))}
           </ul>
           <p className="text-xs text-mu" role="status">{workCities.length} of {MAX_WORK_CITIES} cities</p>
           {workCities.length < MAX_WORK_CITIES && <PlacePicker id="add-city" label="Add a city" hint="Type the name, then tap it in the list." onPick={addCity} />}
+          {areaMap && workCities.map((c) => <AreaMulti key={placeKey(c)} city={c.city} areas={areasOf(areaMap, c)} picked={workAreas.filter((k) => k.startsWith(`${placeKey(c)}|`)).map((k) => k.slice(placeKey(c).length + 1))} onToggle={(n) => toggleArea(c, n)} onClear={() => clearAreas(c)} room={MAX_WORK_AREAS - workAreas.length} />)}
         </>)}
+        {(mode === 'cities' ? workCities.length > 0 : Boolean(center)) && (
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Your coverage</p>
+            <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
+              <CoverageMap mode={mode} center={center} radiusMiles={radius} cities={workCities} picked={pickedPoints} label="Map: where you receive requests" />
+            </Suspense>
+          </div>
+        )}
       </section>
       <Field label="About you (optional)" htmlFor="bio"><textarea id="bio" maxLength={500} rows={3} className={input} value={bio} onChange={(e) => setBio(e.target.value)} /></Field>
       <Field label="License number (optional)" htmlFor="lic" hint={`Self-reported. Shown as: Self-reported, not verified by ${brand.name}.`}><input id="lic" maxLength={200} className={input} value={license} onChange={(e) => setLicense(e.target.value)} /></Field>

@@ -1,12 +1,13 @@
 // Helpnear edge worker. Two jobs:
 //  POST /appcheck  : verify a Cloudflare Turnstile token, then mint a Firebase App Check token (custom provider).
-//  POST /push      : after a claim changes (accepted, agreed, done, confirmed, reopened, cancelled), push the other side (FCM HTTP v1).
+//  POST /push      : after a claim changes (accepted, price changed, agreed, done, confirmed, reopened, disputed, reviewed, cancelled), push the other side (FCM HTTP v1).
 //  POST /push-new  : after a client posts a request, push the workers whose service and area match it.
 // Secrets: FIREBASE_SA_JSON, TURNSTILE_SECRET. See worker/README.md.
 import { signJwt } from './jwt'
 import { runPolicy } from './policy'
 import { handleAngles, handleGenerate, handleImages, handlePublish, handleRunNow, runArticleJob } from './articles'
 import { pushToAdmins, pushToUser } from './push'
+import { workerWantsRequest } from './areas'
 import { handleCheckout, handleDodoWebhook } from './billing'
 import { handleNotify } from './notify'
 import { docsUrl, fsBool, fsFetch, fsString, getAccessToken, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
@@ -64,20 +65,25 @@ async function handleAppCheck(req: Request, env: Env, cors: Record<string, strin
   return json(await mintAppCheckToken(env, parseServiceAccount(env)), 200, cors)
 }
 
-type PushEvent = 'accepted' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client'
+type PushEvent = 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
 /** caller: who may trigger it. status: the claim status that must really be stored ('' = no check). */
 const EVENTS: Record<PushEvent, { caller: 'worker' | 'client'; status: string; title: string }> = {
   accepted: { caller: 'worker', status: '', title: 'A worker accepted your request' },
+  quote_updated: { caller: 'worker', status: 'accepted', title: 'A worker updated the price or scope. Please review it.' },
   done: { caller: 'worker', status: 'done', title: 'A worker marked your service as done. Please confirm.' },
   cancelled_by_worker: { caller: 'worker', status: 'cancelled', title: 'A worker cancelled' },
   agreed: { caller: 'client', status: '', title: 'The client agreed to your price' },
   confirmed: { caller: 'client', status: 'confirmed', title: 'The client confirmed your service' },
   reopened: { caller: 'client', status: '', title: 'The client says the work is not finished' },
+  reviewed: { caller: 'client', status: 'confirmed', title: 'You got a new review' },
+  disputed_by_worker: { caller: 'worker', status: 'disputed', title: 'A worker asked an admin to review this job' },
+  disputed_by_client: { caller: 'client', status: 'disputed', title: 'The client asked an admin to review this job' },
   cancelled_by_client: { caller: 'client', status: 'cancelled', title: 'The client cancelled' },
 }
 const USER_ID = /^[A-Za-z0-9_-]{1,128}$/
 /** What an admin's phone shows for each step (the admin panel is in Arabic). */
-const ADMIN_TITLES: Record<PushEvent, string> = {
+/** Events that are not listed here do not ping the admins (disputes already do through /notify). */
+const ADMIN_TITLES: Partial<Record<PushEvent, string>> = {
   accepted: 'عامل قبل طلب', agreed: 'العميل وافق على السعر', done: 'عامل أنهى خدمة', confirmed: 'العميل أكّد الخدمة',
   reopened: 'العميل أعاد فتح الطلب', cancelled_by_worker: 'عامل ألغى طلب', cancelled_by_client: 'عميل ألغى طلب',
 }
@@ -126,7 +132,8 @@ async function handlePush(req: Request, env: Env, cors: Record<string, string>):
 
   const toClient = spec.caller === 'worker'
   const sent = await pushToUser(sa, env, toClient ? clientId : workerId, spec.title, title, `${env.SITE_URL}${toClient ? '/my-requests' : '/dashboard'}`)
-  await pushToAdmins(sa, env, ADMIN_TITLES[event], title) // the admin's phone hears about every step too (once per claim and event, same log as above)
+  const adminTitle = ADMIN_TITLES[event]
+  if (adminTitle) await pushToAdmins(sa, env, adminTitle, title) // the admin's phone hears about every step too (once per claim and event, same log as above)
   return json({ sent }, 200, cors)
 }
 
@@ -157,9 +164,10 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
   if (!log.ok) return json({ error: 'upstream error' }, 502, cors)
 
   const max = Math.min(Math.max(Number.parseInt(env.MAX_NEW_PUSH ?? '10', 10) || 10, 1), 40)
+  const [city, state, area] = [fsString(fields, 'city'), fsString(fields, 'state'), fsString(fields, 'area')]
   const q = await fsFetch(sa, `${base}:runQuery`, {
     method: 'POST',
-    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'workers' }], where: { fieldFilter: { field: { fieldPath: 'matchKeys' }, op: 'ARRAY_CONTAINS', value: { stringValue: matchKey } } }, limit: max } }),
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'workers' }], where: { fieldFilter: { field: { fieldPath: 'matchKeys' }, op: 'ARRAY_CONTAINS', value: { stringValue: matchKey } } }, limit: Math.min(max * 3, 60) } }), // a few more than we will push: some are dropped below (not their city or neighborhood)
   })
   if (!q.ok) return json({ error: 'upstream error' }, 502, cors)
   const rows = ((await q.json()) as { document?: { name: string; fields?: FsFields } }[]).filter((r) => r.document)
@@ -168,10 +176,12 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
   for (const r of rows) {
     const d = r.document!
     if (!fsBool(d.fields, 'isListed')) continue
+    if (!workerWantsRequest(d.fields, city, state, area)) continue
     const workerId = d.name.split('/').pop() ?? ''
     if (!workerId || workerId === user.uid) continue
+    if (workers >= max) break
     workers++
-    sent += await pushToUser(sa, env, workerId, 'New request near you', title, `${env.SITE_URL}/feed`, 2)
+    sent += await pushToUser(sa, env, workerId, (city ? `New request in ${area ? `${area}, ` : ''}${city}` : 'New request near you').slice(0, 80), title, `${env.SITE_URL}/feed`, 2)
   }
   await pushToAdmins(sa, env, 'طلب جديد على الموقع', title)
   return json({ sent, workers }, 200, cors)

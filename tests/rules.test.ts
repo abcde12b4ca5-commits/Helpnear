@@ -35,14 +35,14 @@ const ctx = (uid: string, verified = true) =>
 
 const CELL = '9vk1'
 const workerDoc = (categories: string[], cells: string[] = [CELL]) => ({
-  displayName: 'W', bio: '', categories, baseZip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36, radiusMiles: 25, workMode: 'radius', cities: [],
+  displayName: 'W', bio: '', categories, baseZip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36, radiusMiles: 25, workMode: 'radius', cities: [], areas: [],
   matchKeys: categories.flatMap((c) => cells.map((cell) => `${c}|${cell}`)), confirmedCategories: categories,
   licenseNote: '', insuranceNote: '', ratingCount: 0, ratingAverage: 0, isListed: true, createdAt: Timestamp.now(),
 })
 
 const requestDoc = (id: string, over: Record<string, unknown> = {}) => ({
   clientId: 'client1', categoryId: 'cleaning', categoryName: 'Cleaning', zip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36,
-  cell: CELL, workersNeeded: 2, title: `Job ${id}`, description: 'Two bedroom apartment', urgency: 'asap', budgetRange: '',
+  cell: CELL, area: '', workersNeeded: 2, title: `Job ${id}`, description: 'Two bedroom apartment', urgency: 'asap', budgetRange: '',
   status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: Timestamp.now(), scheduledAt: hours(48), expiresAt: hours(48), promoted: false, ...over,
 })
 
@@ -104,7 +104,7 @@ async function seed() {
 const GID = 'Abcdefghij1234567890' // a 20-character group id, like the one the app generates
 const newRequest = (clientId: string, overrides: Record<string, unknown> = {}) => { const when = hours(48); return {
   clientId, groupId: GID, groupSize: 1, categoryId: 'cleaning', categoryName: 'Cleaning', zip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36,
-  cell: CELL, workersNeeded: 2, title: 'Deep clean', description: 'Need a deep clean of 2 rooms: kitchen and the living room, floors and windows too', urgency: 'asap', budgetRange: '$100',
+  cell: CELL, area: '', workersNeeded: 2, title: 'Deep clean', description: 'Need a deep clean of 2 rooms: kitchen and the living room, floors and windows too', urgency: 'asap', budgetRange: '$100',
   status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: serverTimestamp(), scheduledAt: when, expiresAt: when,
   promoted: false, ...overrides,
 } }
@@ -249,6 +249,12 @@ describe('requests', () => {
     await assertFails(post('client1', true, { workersNeeded: 0 }))
     await assertFails(post('client1', true, { workersNeeded: 11 }))
     await assertFails(post('client1', true, { workersNeeded: 6 })) // config cap is 5 in this test
+  })
+  it('accepts a neighborhood name and refuses an oversized or contact-carrying one', async () => {
+    await assertFails(post('client1', true, { area: 'x'.repeat(61) }))
+    await assertFails(post('client1', true, { area: 'call 555 123 4567' }))
+    await assertFails(post('client1', true, { area: 42 }))
+    await assertSucceeds(post('client1', true, { area: 'Hyde Park' }))
   })
   it('blocks a bad ZIP, a wrong match key and a service switched off in that state', async () => {
     await assertFails(post('client1', true, { zip: '' }))
@@ -594,6 +600,11 @@ describe('notifications', () => {
     await assertSucceeds(notif('client1', 'w1', { type: 'agreed' }))
     await assertFails(notif('client2', 'w1', { type: 'agreed' }))
     await assertFails(notif('w1', 'w1', { type: 'agreed' }))
+  })
+  it('lets the client tell a worker about a new review (only the request owner, and only to a worker with a claim)', async () => {
+    await assertSucceeds(notif('client1', 'w1', { type: 'reviewed', message: 'You got a new 5-star review.' }))
+    await assertFails(notif('client2', 'w1', { type: 'reviewed', message: 'You got a new 5-star review.' })) // not the owner
+    await assertFails(notif('w1', 'client1', { type: 'reviewed', message: 'You got a new 5-star review.' })) // a worker cannot send a review alert
   })
 })
 

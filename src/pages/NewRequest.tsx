@@ -3,10 +3,11 @@ import PageHeader from '../components/PageHeader'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { findBlockedKeyword, getAppConfig, getCategories } from '../lib/catalog'
-import { CELL_PRECISION, encodeGeohash, haversineMiles, loadCities, placeForPin } from '../lib/geo'
+import { CELL_PRECISION, encodeGeohash, haversineMiles, loadCities, nearestArea, placeForPin } from '../lib/geo'
 import { firstContactProblem } from '../lib/contactGuard'
 import { MAX_PHOTOS, compressImage } from '../lib/photos'
 import PlacePicker from '../components/PlacePicker'
+import { AreaSelect, useAreas } from '../components/AreaSelect'
 import type { Place } from '../lib/geo'
 import { createRequests, getPostCooldownSeconds } from '../lib/requests'
 import { friendlyError } from '../lib/errors'
@@ -36,10 +37,15 @@ export default function NewRequest() {
   const [positions, setPositions] = useState<Position[]>([blankPosition(1)])
   const [nextKey, setNextKey] = useState(2)
   const [place, setPlace] = useState<Place | null>(null)
+  const [area, setArea] = useState<string | null>(null) // null = not chosen yet, '' = whole city / not listed
+  const areaList = useAreas(place)
   const [when, setWhen] = useState('')
   const [limits] = useState(() => scheduleLimits(Date.now()))
   const errRef = useRef<HTMLDivElement>(null)
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null)
+  // tapping the map suggests the closest neighborhood until the client picks one themselves (no effect needed: it is derived)
+  const suggested = area === null && pin && areaList.length > 0 ? nearestArea(areaList, pin)?.name ?? null : null
+  const chosenArea = area ?? suggested
   const [addressDetails, setAddressDetails] = useState('')
   const [landmark, setLandmark] = useState('')
   const [locating, setLocating] = useState(false)
@@ -77,11 +83,12 @@ export default function NewRequest() {
   async function onMapPick(c: { lat: number; lng: number }) {
     try {
       const found = placeForPin(place, await loadCities(), c, MAX_PIN_MILES)
-      if (found) { setPlace(found); setPin(c); setError(''); return }
+      if (found) { if (!place || found.city !== place.city || found.state !== place.state) setArea(null); setPlace(found); setPin(c); setError(''); return }
       setPin(null); setError('Helpnear does not cover this spot yet (no city within 30 miles). Search your city above, or move the pin.')
     } catch { setPin(null); setError('Could not load the city list. Check your connection and try again.') }
   }
   function pickCity(p: Place) {
+    if (!place || p.city !== place.city || p.state !== place.state) setArea(null) // another city has other neighborhoods
     setPlace(p)
     setPin((cur) => (cur && haversineMiles(p.lat, p.lng, cur.lat, cur.lng) <= MAX_PIN_MILES ? cur : null)) // a pin left in another city would be refused
   }
@@ -103,6 +110,7 @@ export default function NewRequest() {
     if (!when || Number.isNaN(at.getTime())) { setError('Choose the date and time you want the work done.'); return }
     if (at.getTime() < Date.now() + MIN_LEAD_MINUTES * 60_000) { setError(`Choose a time at least ${MIN_LEAD_MINUTES} minutes from now.`); return }
     if (at.getTime() > Date.now() + 29 * 86_400_000) { setError('Choose a date within the next 4 weeks.'); return }
+    if (areaList.length > 0 && chosenArea === null) { setError(`Choose your area in ${place.city}, or tap "My area is not listed".`); return }
     if (!pin) { setError('Tap the map to mark your home. Only the worker you agree with will see it.'); return }
     if (haversineMiles(place.lat, place.lng, pin.lat, pin.lng) > MAX_PIN_MILES) { setError(`The pin is too far from ${place.city}. Move it to your home, or choose the right city.`); return }
     if (addressDetails.trim().length < 10) { setError('Write the address details (street, building, floor, gate or apartment).'); return }
@@ -124,7 +132,7 @@ export default function NewRequest() {
       if (wait > 0) { setError(`Please wait ${wait} more second${wait === 1 ? '' : 's'} before posting again.`); return }
       await createRequests({
         clientId: user.uid, zip: place.zip, city: place.city, state: place.state, lat: place.lat, lng: place.lng,
-        cell: encodeGeohash(place.lat, place.lng, CELL_PRECISION), urgency: urgencyFor(at), budgetRange: budget.trim(),
+        cell: encodeGeohash(place.lat, place.lng, CELL_PRECISION), area: chosenArea ?? '', urgency: urgencyFor(at), budgetRange: budget.trim(),
         scheduledAt: at,
         location: { addressDetails: addressDetails.trim(), landmark: landmark.trim(), pinLat: pin.lat, pinLng: pin.lng },
         positions: positions.map((p) => ({ categoryId: p.categoryId, categoryName: catOf(p.categoryId)?.name ?? '', workersNeeded: p.workersNeeded, title: p.title.trim(), description: p.description.trim(), images: p.images })),
@@ -146,6 +154,7 @@ export default function NewRequest() {
     if (p.title.trim().length < 5) missing.push(`${pre}title (5+ characters)`)
     if (p.description.trim().length < 20) missing.push(`${pre}details (${p.description.trim().length}/20 characters)`)
   })
+  if (areaList.length > 0 && chosenArea === null) missing.push('your area')
   if (!when) missing.push('date and time')
   if (!pin) missing.push('your home on the map')
   if (addressDetails.trim().length < 10) missing.push(`address details (${addressDetails.trim().length}/10 characters)`)
@@ -156,8 +165,13 @@ export default function NewRequest() {
       <PageHeader eyebrow="New request" title="Post a request" sub="Tell us what, where and when. Workers who cover your city are notified." />
       <div className="hn-in max-w-xl" style={{ ['--i' as string]: 1 }}>
         <PlacePicker id="place" label="Where is the work?" hint="Search your city, or just tap your home on the map below and the city fills in by itself. Workers only see the area. Your exact home is shared only with the worker you agree with." onPick={pickCity} onLocated={(p, c) => { if (haversineMiles(p.lat, p.lng, c.lat, c.lng) <= MAX_PIN_MILES) setPin(c) }} />
-        {place && <p className="mt-1 text-sm text-ok" style={{ color: 'var(--ok)' }} role="status">✓ {place.city}, {place.state}</p>}
+        {place && <p className="mt-1 text-sm text-ok" style={{ color: 'var(--ok)' }} role="status">✓ {place.city}, {place.state}{chosenArea ? ` · ${chosenArea}` : ''}</p>}
       </div>
+      {areaList.length > 0 && place && (
+        <div className="hn-in max-w-xl" style={{ ['--i' as string]: 2 }}>
+          <AreaSelect areas={areaList} value={chosenArea} onChange={setArea} label={`Which area of ${place.city}?`} hint="Workers see the area, never your street. You can also tap an area on the map below." />
+        </div>
+      )}
 
       <section aria-labelledby="who" className="space-y-3">
         <h2 id="who" className="text-2xl">Who do you need?</h2>
@@ -223,7 +237,7 @@ export default function NewRequest() {
         <div className="space-y-2">
           <p className="text-sm">Zoom in and tap your home on the map, or drag the pin. The city fills in by itself.</p>
           <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
-            <MapPicker center={place ?? US_CENTER} zoom={place ? 13 : 4} minPinZoom={12} focus={place} value={pin} onChange={(c) => void onMapPick(c)} label="Map: mark your home" />
+            <MapPicker center={place ?? US_CENTER} zoom={place ? 13 : 4} minPinZoom={12} focus={place} value={pin} onChange={(c) => void onMapPick(c)} label="Map: mark your home" areas={areaList} selectedArea={chosenArea ?? undefined} onAreaPick={(a) => setArea(a.name)} />
           </Suspense>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={btnGhost} onClick={useMyPin} disabled={locating}>{locating ? 'Finding you...' : 'Use my current location'}</button>
@@ -246,7 +260,7 @@ export default function NewRequest() {
     <aside className={`${card} hn-in h-max space-y-3 lg:sticky lg:top-24`} style={{ ['--i' as string]: 3 }} aria-label="Summary">
       <Pill tone="y">Summary</Pill>
       <h3 className="text-xl">{positions[0]?.title.trim() || 'Your request'}</h3>
-      {([['Where', place ? `${place.city}, ${place.state}` : '-'], ['Groups', String(positions.length)], ['Total workers', String(total)], ['When', whenLabel], ['Fee', 'Free']] as const).map(([k, v]) => (
+      {([['Where', place ? `${chosenArea ? `${chosenArea}, ` : ''}${place.city}, ${place.state}` : '-'], ['Groups', String(positions.length)], ['Total workers', String(total)], ['When', whenLabel], ['Fee', 'Free']] as const).map(([k, v]) => (
         <div key={k} className="flex justify-between gap-3 text-sm"><span className="text-mu">{k}</span><b className="text-right">{v}</b></div>
       ))}
       <p className="flex items-center gap-2 pt-2 text-sm text-mu"><span className="hn-dot" aria-hidden="true" />{place ? `Workers who cover ${place.city} are notified` : 'Workers who cover your city are notified'}</p>

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { listNotifications, markRead } from '../lib/notifications'
 import { friendlyError } from '../lib/errors'
-import { enablePush, pushSupported } from '../lib/push'
+import { enablePush, pushStatus, type PushStatus } from '../lib/push'
 import { playChime, setSound, soundOn } from '../lib/sound'
 import { Empty, ErrorBox, Spinner, btnGhost, card } from '../components/ui'
 import type { NotificationDoc } from '../lib/types'
@@ -13,7 +13,7 @@ import type { NotificationDoc } from '../lib/types'
 function hrefFor(n: NotificationDoc, role: string | undefined): string {
   if (n.requestId === 'account') return role === 'worker' ? '/dashboard' : '/my-requests'
   if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return '/my-requests'
-  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client') return '/dashboard'
+  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client' || n.type === 'reviewed') return '/dashboard'
   return role === 'worker' ? '/dashboard' : '/my-requests'
 }
 
@@ -21,10 +21,10 @@ export default function Notifications() {
   const { user, profile } = useAuth()
   const [items, setItems] = useState<NotificationDoc[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [canPush, setCanPush] = useState(false)
+  const [status, setStatus] = useState<PushStatus>('unsupported')
   const [pushMsg, setPushMsg] = useState('')
   const [sound, setSoundState] = useState(soundOn())
-  useEffect(() => { pushSupported().then(setCanPush).catch(() => setCanPush(false)) }, [])
+  useEffect(() => { pushStatus().then(setStatus).catch(() => setStatus('unsupported')) }, [])
 
   useEffect(() => {
     if (!user) return
@@ -40,12 +40,15 @@ export default function Notifications() {
     <div className="max-w-2xl space-y-4">
       <PageHeader title="Notifications" sub="Updates about your requests, jobs and messages." />
       <ErrorBox message={error} />
-      {canPush && (
+      {status === 'ask' && (
         <p className="text-sm">
-          <button className={btnGhost} onClick={async () => { try { setPushMsg((await enablePush(user!.uid)) === 'enabled' ? 'Push notifications enabled on this device.' : 'Permission was not granted.') } catch (e) { setError(friendlyError(e)) } }}>Enable push notifications</button>
+          <button className={btnGhost} onClick={async () => { try { const r = await enablePush(user!.uid); setStatus(r === 'enabled' ? 'on' : 'blocked'); setPushMsg(r === 'enabled' ? '' : 'Permission was not granted.') } catch (e) { setError(friendlyError(e)) } }}>Turn on phone alerts</button>
           {pushMsg && <span className="ml-2" role="status">{pushMsg}</span>}
         </p>
       )}
+      {status === 'on' && <p className="text-sm text-mu" role="status">✓ Phone alerts are on for this device. To get them on another phone, open Helpnear there and turn them on.</p>}
+      {status === 'blocked' && <p className="text-sm text-mu" role="status">Phone alerts are blocked for this site. To turn them on, allow notifications for this site in your browser or phone settings, then reload this page.</p>}
+      {status === 'install-first' && <p className="text-sm text-mu" role="status">To get alerts on an iPhone or iPad: tap the Share button, choose Add to Home Screen, open Helpnear from your Home Screen, then come back here and turn on alerts.</p>}
       <p className="flex flex-wrap items-center gap-2 text-sm">
         <button className={btnGhost} onClick={() => { setSound(!sound); setSoundState(!sound); if (!sound) playChime(true) }} aria-pressed={sound}>Notification sound: {sound ? 'On' : 'Off'}</button>
         <button className={btnGhost} onClick={() => playChime(true)}>Test sound</button>
