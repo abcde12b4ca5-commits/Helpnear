@@ -1,656 +1,223 @@
 rules_version = '2';
-// Helpnear security rules. These are the only backend: treat as production code.
-// Default deny. Reads of get()/exists()/getAfter() are billed and capped per request (10 single, 20 batch/transaction).
 service cloud.firestore {
   match /databases/{database}/documents {
-
     // ---------- helpers ----------
     function signedIn() { return request.auth != null; }
-    function uid() { return request.auth.uid; }
-    // E-mail verification is switched OFF on purpose (the owner wants accounts active immediately). To require it again, use:
-    //   return signedIn() && request.auth.token.email_verified == true;
-    function verified() { return signedIn(); }
-    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
-    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
-    function allKeys(keys) {
-      return request.resource.data.keys().hasAll(keys) && request.resource.data.keys().hasOnly(keys);
+    function userDoc(uid) { return get(/databases/$(database)/documents/users/$(uid)); }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function me() { return userDoc(request.auth.uid).data; }
+    function isAdmin() { return hasProfile() && me().role == 'admin'; }
+    function isActiveUser() { return hasProfile() && me().get('banned', false) == false; }
+    function cfg() {
+      return exists(/databases/$(database)/documents/settings/app)
+        ? get(/databases/$(database)/documents/settings/app).data
+        : {'minImages': 1, 'maxImages': 10, 'defaultAdDays': 0};
     }
-    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
-
-    // ---------- no way to reach each other outside the platform ----------
-    // Mirror of src/lib/contactGuard.ts. The page checks first; this is the real lock, so editing the page code cannot skip it.
-    // Blocks: 7+ digits in a row (any alphabet) or 9+ digits split by spaces/dots/dashes, e-mails, links, @handles, chat apps, "call me" phrases.
-    function noContact(s) {
-      return s is string && !(
-        s.lower().matches('(?s).*([0-9٠-٩۰-۹]{7}|[0-9٠-٩۰-۹]([ ._()-]{0,2}[0-9٠-٩۰-۹]){8}).*')
-        || s.lower().matches('(?s).*[a-z0-9._%+-]+ ?([@]|[(]at[)]) ?[a-z0-9-]+ ?([.]|[(]dot[)]) ?[a-z]{2,}.*')
-        || s.lower().matches('(?s).*(https?://|www[.]|[a-z0-9-]+[.](com|net|org|io|me|app|ly|us|co|info|biz)([^a-z]|$)).*')
-        || s.lower().matches('(?s).*(^|[^a-z0-9])[@][a-z0-9_.]{3,}.*')
-        || s.lower().matches('(?s).*(whats ?app|wa[.]me|telegram|t[.]me/|snap ?chat|instagram|facebook|messenger|viber|wechat|tiktok|discord|skype).*')
-        || s.lower().matches('(?s).*(call me|text me|my (phone|cell|mobile|number|email)|phone number|dm me|email me|reach me at|contact me at).*'));
+    function validUnit(d) {
+      return d.title is string && d.title.size() >= 5 && d.title.size() <= 120
+        && d.description is string && d.description.size() <= 3000
+        && d.typeId is string && d.typeId.size() > 0 && d.typeId.size() <= 60
+        && d.rentType in ['monthly', 'daily']
+        && d.price is number && d.price > 0 && d.price < 100000000
+        && d.governorateId is string && d.areaId is string
+        && d.rooms is number && d.rooms >= 0 && d.rooms <= 100
+        && d.bathrooms is number && d.bathrooms >= 0 && d.bathrooms <= 100
+        && d.area is number && d.area >= 0 && d.area <= 100000
+        && d.audience in ['all', 'families', 'singles']
+        && d.images is list && d.images.size() >= cfg().minImages && d.images.size() <= cfg().maxImages
+        && d.amenities is list && d.amenities.size() <= 40
+        && (!('depositMode' in d) || d.depositMode in ['none', 'held-claim', 'held-auto'])
+        && (!('deposit' in d) || d.deposit == null || (d.deposit is number && d.deposit >= 0 && d.deposit <= 10000000))
+        && (d.lat == null || (d.lat is number && d.lat >= 21.5 && d.lat <= 32 && d.lng is number && d.lng >= 24.5 && d.lng <= 37));
+    }
+    function validContacts(c) {
+      return c.phone is string && c.phone.matches('^[0-9+ ]{8,20}$')
+        && c.whatsapp is string && (c.whatsapp == '' || c.whatsapp.matches('^[0-9+ ]{8,20}$'));
+    }
+    // A unit that is rented through the site stays locked (status cannot change, cannot be deleted) until the agreed lease end.
+    function lockedNow() {
+      return resource.data.get('lockedUntil', null) != null && resource.data.lockedUntil > request.time;
+    }
+    function expiryOk(d) {
+      return cfg().get('defaultAdDays', 0) == 0
+        ? d.expiresAt == null
+        : (d.expiresAt is timestamp && d.expiresAt <= request.time + duration.value(cfg().defaultAdDays, 'd'));
     }
 
-    // ---------- public config (no secrets inside) ----------
-    match /config/{docId} {
-      allow get, list: if true;
+    // ---------- settings (public read, admin write) ----------
+    match /settings/{id} {
+      allow read: if true;
       allow write: if isAdmin();
-    }
-    match /categories/{docId} {
-      allow get, list: if true;
-      allow write: if isAdmin();
-    }
-    // ---------- blog articles: the public sees only published ones; admins manage all (the AI worker writes with the service account) ----------
-    match /articles/{articleId} {
-      allow get, list: if resource.data.status == 'published' || isAdmin();
-      allow create, update: if isAdmin()
-        && request.resource.data.title is string && request.resource.data.title.size() <= 140
-        && request.resource.data.slug is string && request.resource.data.slug.matches('^[a-z0-9-]{3,70}$')
-        && request.resource.data.status in ['draft', 'published']
-        && request.resource.data.body is string && request.resource.data.body.size() <= 60000;
-      allow delete: if isAdmin();
-    }
-    match /articleSettings/{docId} {
-      allow read, write: if isAdmin();
-    }
-
-    match /legal/{docId} {
-      allow get, list: if true;
-      allow write: if isAdmin();
-    }
-
-    // ---------- admins (created manually in the console only) ----------
-    match /admins/{adminId} {
-      allow get: if signedIn() && uid() == adminId;
-      allow list, write: if false;
-    }
-    match /adminLog/{logId} {
-      allow read: if isAdmin();
-      allow create: if isAdmin()
-        && request.resource.data.adminId == uid()
-        && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
     }
 
     // ---------- users ----------
-    match /users/{userId} {
-      allow get: if signedIn() && (uid() == userId || isAdmin());
-      allow list: if isAdmin();
-      allow create: if signedIn() && uid() == userId
-        && allKeys(['role','displayName','email','termsVersion','privacyVersion','termsAcceptedAt','over18','status','createdAt'])
-        && request.resource.data.role in ['client', 'worker']
-        && str(request.resource.data.displayName, 1, 60) && noContact(request.resource.data.displayName)
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.termsVersion == get(/databases/$(database)/documents/legal/terms).data.version
-        && str(request.resource.data.privacyVersion, 1, 40)
-        && request.resource.data.over18 == true
-        && request.resource.data.termsAcceptedAt == request.time
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'role', 'accountType', 'banned', 'verified', 'createdAt'])
+        && request.resource.data.role == 'user' && request.resource.data.banned == false && request.resource.data.verified == false
+        && request.resource.data.accountType in ['owner', 'broker']
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 60
+        // The stored email must be the one on the sign-in token: otherwise anyone could register somebody else's address and make the site email them.
+        && request.resource.data.email is string && request.resource.data.email.lower() == request.auth.token.get('email', '').lower()
+        && request.resource.data.createdAt == request.time;
+      // Users can only touch displayName / accountType; role, banned and verified are admin-only.
+      allow update: if (signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'accountType'])
+          && request.resource.data.accountType in ['owner', 'broker']
+          && request.resource.data.displayName.size() <= 60)
+        || isAdmin();
+      allow delete: if isAdmin();
+
+      match /favorites/{unitId} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        // Exactly what the app writes ({ createdAt }): nothing else can be stored here, so the space cannot be used as free storage.
+        allow create: if isActiveUser() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+      match /savedSearches/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create: if isActiveUser() && request.auth.uid == uid && request.resource.data.query is string && request.resource.data.query.size() <= 500
+          && request.resource.data.keys().hasOnly(['query', 'createdAt', 'lastCheckedAt'])
+          && request.resource.data.createdAt == request.time && request.resource.data.lastCheckedAt == request.time;
+        allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastCheckedAt']);
+      }
+      // Where the owner wants to receive rent. Readable by the owner and admins only.
+      match /payout/{id} {
+        allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow create, update: if isActiveUser() && request.auth.uid == uid && id == 'main'
+          && request.resource.data.keys().hasOnly(['method', 'holder', 'account'])
+          && request.resource.data.method in ['wallet', 'instapay', 'bank']
+          && request.resource.data.holder is string && request.resource.data.holder.size() >= 3 && request.resource.data.holder.size() <= 80
+          && request.resource.data.account is string && request.resource.data.account.size() >= 6 && request.resource.data.account.size() <= 40;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+      // Which optional kinds of notification this person switched off (the server reads it before sending a phone notification). Contracts, money and admin notices cannot be listed.
+      match /prefs/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if isActiveUser() && request.auth.uid == uid && id == 'notifications'
+          && request.resource.data.keys().hasOnly(['off'])
+          && request.resource.data.off is list && request.resource.data.off.size() <= 4
+          && request.resource.data.off.hasOnly(['ads', 'favorites', 'search', 'invites']);
+      }
+      match /notifications/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow update: if signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        // Members may only write the two in-site notices their own browser produces (saved-search, favorite), in exactly the shape the app uses and with bounded text:
+        // they can neither forge a system notice nor stuff a large document into their own inbox. Everything else is written by the server.
+        allow create: if isAdmin() || (isActiveUser() && request.auth.uid == uid
+          && request.resource.data.type in ['saved-search', 'favorite']
+          && request.resource.data.keys().hasOnly(['type', 'title', 'body', 'unitId', 'read', 'createdAt'])
+          && request.resource.data.title is string && request.resource.data.title.size() <= 120
+          && request.resource.data.body is string && request.resource.data.body.size() <= 300
+          && (request.resource.data.unitId == null || (request.resource.data.unitId is string && request.resource.data.unitId.size() <= 64))
+          && request.resource.data.read == false
+          && request.resource.data.createdAt == request.time);
+      }
+    }
+
+    // ---------- units (public read) ----------
+    match /units/{id} {
+      allow read: if true;
+      allow create: if isActiveUser() && validUnit(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == 'active'
+        && request.resource.data.hiddenByAdmin == false
+        && request.resource.data.durationMode == 'default'
+        && !request.resource.data.keys().hasAny(['lockedUntil', 'rentedUntil', 'rentedLeaseId', 'featuredUntil', 'featuredScope'])
+        // The badge period copied onto a new ad must be exactly the one on the owner's profile (set by the server when a plan is approved).
+        && request.resource.data.get('ownerPlanUntil', null) == me().get('plan', {'until': null}).get('until', null)
+        && request.resource.data.ownerVerified == (me().get('verified', false) && !me().get('badgeHidden', false))
+        && request.resource.data.ownerType == me().accountType
         && request.resource.data.createdAt == request.time
-        && get(/databases/$(database)/documents/config/app).data.signupOpen == true;
-      allow update: if signedIn() && uid() == userId
-        && changed().hasOnly(['displayName', 'termsVersion', 'privacyVersion', 'termsAcceptedAt'])
-        && str(request.resource.data.displayName, 1, 60) && noContact(request.resource.data.displayName)
-        && (request.resource.data.termsVersion == resource.data.termsVersion
-            || (request.resource.data.termsVersion == get(/databases/$(database)/documents/legal/terms).data.version
-                && request.resource.data.termsAcceptedAt == request.time));
+        && expiryOk(request.resource.data);
       allow update: if isAdmin()
-        && changed().hasOnly(['status', 'frozenUntil', 'frozenReason', 'needsReview', 'reviewReason'])
-        && request.resource.data.status in ['active', 'suspended']
-        && (!('frozenUntil' in request.resource.data) || request.resource.data.frozenUntil is timestamp);
-      allow delete: if false;
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid
+          && resource.data.status != 'removed'
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId', 'createdAt', 'expiresAt', 'durationMode', 'ownerVerified', 'hiddenByAdmin', 'lockedUntil', 'rentedUntil', 'rentedLeaseId', 'featuredUntil', 'featuredScope', 'ownerPlanUntil'])
+          && !(lockedNow() && request.resource.data.status != resource.data.status)
+          && request.resource.data.status in ['active', 'hidden', 'rented']
+          && !(resource.data.hiddenByAdmin == true && request.resource.data.status == 'active')
+          && (request.resource.data.ownerType == resource.data.ownerType || request.resource.data.ownerType == me().accountType)
+          && validUnit(request.resource.data));
+      allow delete: if isAdmin() || (isActiveUser() && resource.data.ownerId == request.auth.uid && !lockedNow());
     }
 
-    // ---------- invitations (invite program). Document id = the invited person's uid, so each person can be invited once ----------
-    // Created by the invited person right after sign-up (within one day). The reward is free jobs for the inviter: the scheduled edge worker grants it by itself
-    // when the invited client's first job is confirmed (Admin > Settings sets the number); an admin can also approve or reject here.
-    match /referrals/{inviteeId} {
-      allow get: if signedIn() && (uid() == inviteeId || resource.data.inviterId == uid() || isAdmin());
-      allow list: if isAdmin() || (signedIn() && resource.data.inviterId == uid());
-      allow create: if signedIn() && uid() == inviteeId
-        && allKeys(['inviterId', 'inviteeRole', 'status', 'createdAt'])
-        && str(request.resource.data.inviterId, 20, 40)
-        && request.resource.data.inviterId != uid()
-        && request.resource.data.inviteeRole == userDoc().role
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time
-        && request.time < userDoc().createdAt + duration.value(1, 'd')
-        && exists(/databases/$(database)/documents/users/$(request.resource.data.inviterId));
+    // ---------- contact details: never readable by regular clients; reveal goes through /api/reveal ----------
+    match /contacts/{unitId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isActiveUser() && request.resource.data.ownerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/units/$(unitId)).data.ownerId == request.auth.uid
+        && validContacts(request.resource.data);
       allow update: if isAdmin()
-        && resource.data.status == 'pending'
-        && request.resource.data.adminId == uid()
-        && ((changed().hasOnly(['status', 'adminId']) && request.resource.data.status == 'rejected')
-          || (changed().hasOnly(['status', 'adminId', 'rewardedAt', 'freeJobs'])
-              && request.resource.data.status == 'rewarded'
-              && request.resource.data.rewardedAt == request.time
-              && request.resource.data.freeJobs is int && request.resource.data.freeJobs >= 0 && request.resource.data.freeJobs <= 1000));
-      allow delete: if false;
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == resource.data.ownerId && validContacts(request.resource.data));
+      allow delete: if isAdmin() || (isActiveUser() && resource.data.ownerId == request.auth.uid);
     }
 
-    // ---------- push tokens (FCM). Read by the owner; the edge worker reads them with its service account ----------
-    match /users/{userId}/tokens/{tokenId} {
-      allow get, list: if signedIn() && uid() == userId;
-      allow create: if verified() && uid() == userId
-        && allKeys(['token', 'createdAt'])
-        && str(request.resource.data.token, 20, 500)
-        && request.resource.data.createdAt == request.time;
-      allow delete: if signedIn() && uid() == userId;
-      allow update: if false;
-    }
-
-    // ---------- worker profiles ----------
-    function validWorker(d) {
-      return str(d.displayName, 1, 60) && noContact(d.displayName)
-        && str(d.bio, 0, 500) && noContact(d.bio)
-        && d.categories is list && d.categories.size() >= 1 && d.categories.size() <= 5
-        && str(d.baseZip, 5, 5) && d.baseZip.matches('^[0-9]{5}$')
-        && str(d.city, 1, 80) && str(d.state, 2, 2)
-        && d.lat is number && d.lat >= -90 && d.lat <= 90
-        && d.lng is number && d.lng >= -180 && d.lng <= 180
-        && d.radiusMiles in [10, 25, 50]
-        && d.workMode in ['radius', 'cities']
-        && d.cities is list && d.cities.size() <= 10 && (d.workMode == 'radius' || d.cities.size() >= 1)
-        && d.areas is list && d.areas.size() <= 60 // neighborhoods inside the chosen cities ('TX|Austin|Hyde Park'); none = the whole city
-        && d.matchKeys is list && d.matchKeys.size() >= 1 && d.matchKeys.size() <= 500
-        && d.confirmedCategories is list && d.confirmedCategories.hasAll(d.categories)
-        && str(d.licenseNote, 0, 200) && noContact(d.licenseNote)
-        && str(d.insuranceNote, 0, 200) && noContact(d.insuranceNote);
-    }
-    match /workers/{workerId} {
-      allow get: if signedIn();
-      allow list: if isAdmin();
-      allow create: if signedIn() && uid() == workerId
-        && userDoc().role == 'worker'
-        && allKeys(['displayName','bio','categories','baseZip','city','state','lat','lng','radiusMiles','workMode','cities','areas','matchKeys','confirmedCategories','licenseNote','insuranceNote','ratingCount','ratingAverage','isListed','createdAt'])
-        && validWorker(request.resource.data)
-        && request.resource.data.ratingCount == 0
-        && request.resource.data.ratingAverage == 0
-        && request.resource.data.isListed == true
-        && request.resource.data.createdAt == request.time;
-      allow update: if signedIn() && uid() == workerId
-        && changed().hasOnly(['displayName','bio','categories','baseZip','city','state','lat','lng','radiusMiles','workMode','cities','areas','matchKeys','confirmedCategories','licenseNote','insuranceNote'])
-        && validWorker(request.resource.data);
-      allow update: if isAdmin() && changed().hasOnly(['isListed']);
-      allow delete: if false;
-
-      // 'declined': ids of requests this worker declined (hidden from their feed). 'claimed': ids of requests this worker accepted (so the feed does not
-      // have to read their claims). Two small docs, owner only.
-      match /private/{docId} {
-        allow get: if signedIn() && uid() == workerId && docId in ['declined', 'claimed'];
-        allow create, update: if signedIn() && uid() == workerId && docId in ['declined', 'claimed']
-          && allKeys(['ids'])
-          && request.resource.data.ids is list && request.resource.data.ids.size() <= 300;
-        allow list, delete: if false;
-      }
-    }
-
-    // ---------- per-user post cooldown (written in the same batch as a request) ----------
-    match /rate/{userId} {
-      allow get: if signedIn() && uid() == userId;
-      allow create: if signedIn() && uid() == userId
-        && allKeys(['lastPostAt', 'groupId'])
-        && request.resource.data.groupId is string && request.resource.data.groupId.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.lastPostAt == request.time;
-      allow update: if signedIn() && uid() == userId
-        && allKeys(['lastPostAt', 'groupId'])
-        && request.resource.data.groupId is string && request.resource.data.groupId.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.lastPostAt == request.time
-        && resource.data.lastPostAt < request.time - duration.value(60, 's');
-      allow delete: if false;
-    }
-
-    // ---------- requests ----------
-    match /requests/{requestId} {
-      allow get: if signedIn() && (
-        resource.data.clientId == uid()
-        || (verified() && resource.data.status == 'open' && exists(/databases/$(database)/documents/workers/$(request.auth.uid)))
-        || exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
-        || isAdmin());
-      allow list: if signedIn() && (
-        resource.data.clientId == uid()
-        || (verified() && resource.data.status == 'open' && exists(/databases/$(database)/documents/workers/$(request.auth.uid)))
-        || isAdmin());
-
-      allow create: if verified()
-        && request.resource.data.clientId == uid()
-        && userDoc().role == 'client' && userDoc().status == 'active'
-        && !(userDoc().get('frozenUntil', request.time) > request.time)
-        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','area','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
-        && str(request.resource.data.categoryId, 1, 60)
-        && str(request.resource.data.categoryName, 1, 80) && noContact(request.resource.data.categoryName)
-        && str(request.resource.data.title, 5, 100) && noContact(request.resource.data.title)
-        && str(request.resource.data.description, 20, 2000) && noContact(request.resource.data.description)
-        && request.resource.data.urgency in ['asap', 'this_week', 'flexible']
-        && str(request.resource.data.budgetRange, 0, 40) && noContact(request.resource.data.budgetRange) // shown to every worker in the feed: must not carry a phone number
-        && str(request.resource.data.zip, 5, 5) && request.resource.data.zip.matches('^[0-9]{5}$')
-        && str(request.resource.data.city, 1, 80) && str(request.resource.data.state, 2, 2)
-        && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
-        && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
-        && str(request.resource.data.cell, 4, 4) && request.resource.data.cell.matches('^[0-9a-z]{4}$')
-        && str(request.resource.data.area, 0, 60) // neighborhood name ('' = whole city); shown to workers, so no contact details
-        && noContact(request.resource.data.area)
-        && request.resource.data.workersNeeded is int
-        && request.resource.data.workersNeeded >= 1 && request.resource.data.workersNeeded <= 10
-        && request.resource.data.workersNeeded <= get(/databases/$(database)/documents/config/app).data.get('maxWorkersPerRequest', 10)
-        // a post is a group of 1 to 5 positions (one request doc each, id = groupId-0 .. groupId-4), all written in one batch
-        && request.resource.data.groupId is string && request.resource.data.groupId.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.groupId == getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.groupId
-        && requestId.matches('^' + request.resource.data.groupId + '-[0-4]$')
-        && request.resource.data.groupSize is int && request.resource.data.groupSize >= 1 && request.resource.data.groupSize <= 5
-        && request.resource.data.status == 'open'
-        && request.resource.data.claimsCount == 0
-        && request.resource.data.promoted == false
-        && request.resource.data.matchKey == request.resource.data.categoryId + '|' + request.resource.data.cell
-        && request.resource.data.createdAt == request.time
-        // the client picks the exact date and time of the work: from 1 minute (after posting) to 30 days ahead. Workers can accept until then.
-        && request.resource.data.scheduledAt is timestamp
-        && request.resource.data.scheduledAt > request.time + duration.value(1, 'm')
-        && request.resource.data.scheduledAt <= request.time + duration.value(30, 'd')
-        && request.resource.data.expiresAt == request.resource.data.scheduledAt
-        && get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.enabled == true
-        && !get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.get('disabledStates', []).hasAny([request.resource.data.state])
-        && getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.lastPostAt == request.time
-        && existsAfter(/databases/$(database)/documents/requests/$(requestId)/private/location)
-        // plans: a client who used the free jobs and every plan bought must buy one before posting again (counters: billing/{uid})
-        && !(get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false) == true
-             && exists(/databases/$(database)/documents/billing/$(request.auth.uid))
-             && get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cCount
-                >= get(/databases/$(database)/documents/config/app).data.get('freeJobsClient', 10) + get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cBought);
-
-      // owner may stop taking new workers (accepted workers can still finish)
-      allow update: if signedIn() && resource.data.clientId == uid()
-        && resource.data.status in ['open', 'filled']
-        && changed().hasOnly(['status'])
-        && request.resource.data.status == 'closed';
-
-      // admin moderation
-      allow update: if isAdmin()
-        && changed().hasOnly(['status'])
-        && request.resource.data.status in ['open', 'filled', 'closed', 'expired', 'removed'];
-
-      // a worker accepts: counter +1 within the client's worker count, together with the new claim doc (same transaction)
-      allow update: if verified()
-        && changed().hasOnly(['claimsCount', 'status'])
-        && request.resource.data.claimsCount == resource.data.claimsCount + 1
-        && request.resource.data.claimsCount <= resource.data.workersNeeded
-        && request.resource.data.status == (request.resource.data.claimsCount >= resource.data.workersNeeded ? 'filled' : 'open')
-        && resource.data.status == 'open'
-        && resource.data.expiresAt > request.time
-        && !exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid));
-
-      // a worker is released (cancelled by the worker or the client): counter -1 in the same transaction as the claim's cancellation
-      allow update: if verified()
-        && changed().hasOnly(['claimsCount', 'status', 'lastWorkerId'])
-        && request.resource.data.lastWorkerId is string
-        && request.resource.data.claimsCount == resource.data.claimsCount - 1
-        && request.resource.data.status == (resource.data.status == 'filled' ? 'open' : resource.data.status)
-        && (uid() == resource.data.clientId || uid() == request.resource.data.lastWorkerId || isAdmin())
-        && exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.resource.data.lastWorkerId))
-        && get(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.resource.data.lastWorkerId)).data.status in ['accepted', 'disputed']
-        && getAfter(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.resource.data.lastWorkerId)).data.status == 'cancelled';
-
-      allow delete: if false;
-
-      // private/location: the exact address, pin and landmark. private/photos: up to two small pictures of the job.
-      // private/contact: old requests only (the app no longer collects phone numbers); never readable by a worker.
-      match /private/{docId} {
-        function validLocation(d) {
-          return str(d.addressDetails, 10, 300) && noContact(d.addressDetails)
-            && str(d.landmark, 3, 150) && noContact(d.landmark)
-            && d.pinLat is number && d.pinLat >= -90 && d.pinLat <= 90
-            && d.pinLng is number && d.pinLng >= -180 && d.pinLng <= 180;
-        }
-        function ownsRequest() { return get(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid(); }
-        // a worker the client agreed to (price agreed, job not cancelled)
-        function agreedWorker() {
-          return exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
-            && get(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid)).data.clientAgreed == true
-            && get(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid)).data.status in ['accepted', 'done', 'confirmed', 'disputed'];
-        }
-        allow create: if signedIn() && docId == 'location'
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
-          && allKeys(['addressDetails', 'landmark', 'pinLat', 'pinLng'])
-          && validLocation(request.resource.data);
-        allow update: if signedIn() && docId == 'location' && ownsRequest()
-          && allKeys(['addressDetails', 'landmark', 'pinLat', 'pinLng'])
-          && validLocation(request.resource.data);
-        allow get: if signedIn() && docId == 'location' && (ownsRequest() || agreedWorker() || isAdmin());
-
-        allow create: if signedIn() && docId == 'photos'
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
-          && allKeys(['images'])
-          && request.resource.data.images is list && request.resource.data.images.size() >= 1 && request.resource.data.images.size() <= 2;
-        allow get: if signedIn() && docId == 'photos' && (
-          ownsRequest()
-          || (get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'open'
-              && exists(/databases/$(database)/documents/workers/$(request.auth.uid)))
-          || exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
-          || isAdmin());
-
-        allow get: if signedIn() && docId == 'contact' && (ownsRequest() || isAdmin());
-        allow list, delete: if false;
-      }
-
-      match /claims/{workerId} {
-        function parentReq() { return get(/databases/$(database)/documents/requests/$(requestId)).data; }
-        function validCents(v) { return v is int && v >= 0 && v <= 1000000; }
-
-        // accept: price + scope note, one claim per worker per request
-        allow create: if verified() && uid() == workerId
-          && request.resource.data.keys().hasAll(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted', 'scheduledAt'])
-          // plans: while plans are on, every accepted job is counted for the worker and the client in this same transaction (see match /billing)
-          && request.resource.data.get('billCounted', false) == get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false)
-          && (request.resource.data.get('billCounted', false) != true || (
-                getAfter(/databases/$(database)/documents/billing/$(workerId)).data.wKey == 'a:' + requestId + ':' + workerId
-                && getAfter(/databases/$(database)/documents/billing/$(request.resource.data.clientId)).data.cKey == 'a:' + requestId + ':' + workerId))
-          && request.resource.data.workerId == workerId
-          && request.resource.data.requestId == requestId
-          && request.resource.data.clientId == parentReq().clientId
-          && request.resource.data.categoryId == parentReq().categoryId
-          && request.resource.data.categoryName == parentReq().categoryName
-          && request.resource.data.title == parentReq().title
-          && str(request.resource.data.workerName, 1, 60) && noContact(request.resource.data.workerName)
-          && (!('scheduledAt' in request.resource.data) || request.resource.data.scheduledAt == parentReq().scheduledAt)
-          && request.resource.data.status == 'accepted'
-          && request.resource.data.clientAgreed == false
-          && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
-          && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note)
-          && request.resource.data.createdAt == request.time
-          && parentReq().status == 'open'
-          && parentReq().expiresAt > request.time
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount + 1
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
-          && !(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('frozenUntil', request.time) > request.time)
-          && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.isListed == true
-          && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.categories.hasAny([parentReq().categoryId])
-          && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.matchKeys.hasAny([parentReq().matchKey]);
-
-        allow get, list: if signedIn() && (
-          uid() == workerId
-          || parentReq().clientId == uid()
-          || isAdmin());
-
-        // worker edits price / scope while still being agreed (resets the client's agreement)
-        allow update: if verified() && uid() == resource.data.workerId
-          && resource.data.status == 'accepted' && resource.data.clientAgreed == false
-          && changed().hasOnly(['quotedCents', 'note'])
-          && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
-          && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note);
-        // worker changes a quote that was already agreed: allowed only together with resetting the agreement
-        allow update: if verified() && uid() == resource.data.workerId
-          && resource.data.status == 'accepted' && resource.data.clientAgreed == true
-          && changed().hasOnly(['quotedCents', 'note', 'clientAgreed'])
-          && request.resource.data.clientAgreed == false
-          && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
-          && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note);
-        // the client agrees to the price and the work
-        allow update: if verified() && uid() == resource.data.clientId
-          && resource.data.status == 'accepted' && resource.data.clientAgreed == false
-          && changed().hasOnly(['clientAgreed'])
-          && request.resource.data.clientAgreed == true;
-        // the worker says the service was done (only after the client agreed), with the final amount
-        allow update: if verified() && uid() == resource.data.workerId
-          && resource.data.status == 'accepted' && resource.data.clientAgreed == true
-          && changed().hasOnly(['status', 'finalCents', 'doneAt'])
-          && request.resource.data.status == 'done'
-          && validCents(request.resource.data.finalCents)
-          && request.resource.data.doneAt == request.time;
-        // the client confirms the service was done
-        allow update: if verified() && uid() == resource.data.clientId
-          && resource.data.status == 'done'
-          && changed().hasOnly(['status', 'confirmedAt'])
-          && request.resource.data.status == 'confirmed'
-          && request.resource.data.confirmedAt == request.time;
-        // the client says it is not done yet (or the amount is wrong): back to accepted, counted. The Nth time becomes a dispute (next rule).
-        allow update: if verified() && uid() == resource.data.clientId
-          && resource.data.status == 'done'
-          && changed().hasOnly(['status', 'reopenCount'])
-          && request.resource.data.status == 'accepted'
-          && request.resource.data.reopenCount == resource.data.get('reopenCount', 0) + 1
-          && request.resource.data.reopenCount < get(/databases/$(database)/documents/config/app).data.get('disputeAfterReopens', 2);
-        allow update: if verified() && uid() == resource.data.clientId
-          && resource.data.status == 'done'
-          && changed().hasOnly(['status', 'reopenCount', 'disputeBy', 'disputeReason', 'disputedAt'])
-          && request.resource.data.status == 'disputed'
-          && request.resource.data.reopenCount == resource.data.get('reopenCount', 0) + 1
-          && request.resource.data.reopenCount >= get(/databases/$(database)/documents/config/app).data.get('disputeAfterReopens', 2)
-          && request.resource.data.disputeBy == 'client'
-          && str(request.resource.data.disputeReason, 5, 500) && noContact(request.resource.data.disputeReason)
-          && request.resource.data.disputedAt == request.time;
-        // either side raises a dispute (an admin decides). Only after the price was agreed.
-        allow update: if verified() && (uid() == resource.data.workerId || uid() == resource.data.clientId)
-          && resource.data.clientAgreed == true
-          && resource.data.status in ['accepted', 'done']
-          && changed().hasOnly(['status', 'disputeBy', 'disputeReason', 'disputedAt'])
-          && request.resource.data.status == 'disputed'
-          && request.resource.data.disputeBy == (uid() == resource.data.workerId ? 'worker' : 'client')
-          && str(request.resource.data.disputeReason, 5, 500) && noContact(request.resource.data.disputeReason)
-          && request.resource.data.disputedAt == request.time;
-        // either side cancels before it is done; the request counter must drop by one in the same transaction.
-        // cancelWasLate records whether the client had already agreed (the scheduled worker turns late cancellations into strikes).
-        allow update: if verified() && (uid() == resource.data.workerId || uid() == resource.data.clientId)
-          && resource.data.status == 'accepted'
-          && changed().hasOnly(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'cancelWasLate'])
-          && request.resource.data.status == 'cancelled'
-          && request.resource.data.cancelledBy == (uid() == resource.data.workerId ? 'worker' : 'client')
-          && request.resource.data.cancelWasLate == resource.data.clientAgreed
-          && str(request.resource.data.cancelReason, 3, 200) && noContact(request.resource.data.cancelReason)
-          && request.resource.data.cancelledAt == request.time
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1
-          // a counted job leaves both counters in the same transaction
-          && (resource.data.get('billCounted', false) != true || (
-                getAfter(/databases/$(database)/documents/billing/$(resource.data.workerId)).data.wKey == 'x:' + requestId + ':' + resource.data.workerId
-                && getAfter(/databases/$(database)/documents/billing/$(resource.data.clientId)).data.cKey == 'x:' + requestId + ':' + resource.data.workerId));
-
-        // the client reports a no-show: only for a worker the client agreed to, and only once the appointment plus the waiting time (Admin > Settings, default 2 hours) has passed.
-        // Same release as a cancellation (slot freed, counters taken back); `noShow` makes the scheduled edge worker add a no-show strike for the worker.
-        allow update: if verified() && uid() == resource.data.clientId
-          && resource.data.status == 'accepted' && resource.data.clientAgreed == true
-          && changed().hasOnly(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'cancelWasLate', 'noShow'])
-          && request.resource.data.status == 'cancelled'
-          && request.resource.data.cancelledBy == 'client'
-          && request.resource.data.noShow == true
-          && request.resource.data.cancelWasLate == false
-          && request.resource.data.cancelReason == 'Worker did not show up'
-          && request.resource.data.cancelledAt == request.time
-          && request.time >= parentReq().get('scheduledAt', request.time + duration.value(1, 'd'))
-               + duration.value(get(/databases/$(database)/documents/config/app).data.get('noShowAfterHours', 2), 'h')
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1
-          && (resource.data.get('billCounted', false) != true || (
-                getAfter(/databases/$(database)/documents/billing/$(resource.data.workerId)).data.wKey == 'x:' + requestId + ':' + resource.data.workerId
-                && getAfter(/databases/$(database)/documents/billing/$(resource.data.clientId)).data.cKey == 'x:' + requestId + ':' + resource.data.workerId));
-
-        // ----- admin resolves a dispute, or removes a confirmed job (fraud) -----
-        allow update: if isAdmin() && resource.data.status == 'disputed'
-          && changed().hasOnly(['status', 'finalCents', 'confirmedAt', 'resolution'])
-          && request.resource.data.status == 'confirmed'
-          && validCents(request.resource.data.finalCents)
-          && request.resource.data.confirmedAt == request.time
-          && str(request.resource.data.resolution, 0, 300);
-        allow update: if isAdmin() && resource.data.status == 'disputed'
-          && changed().hasOnly(['status', 'resolution'])
-          && request.resource.data.status == 'accepted'
-          && str(request.resource.data.resolution, 0, 300);
-        allow update: if isAdmin() && resource.data.status == 'disputed'
-          && changed().hasOnly(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'resolution'])
-          && request.resource.data.status == 'cancelled'
-          && request.resource.data.cancelledBy == 'admin'
-          && str(request.resource.data.cancelReason, 3, 200)
-          && request.resource.data.cancelledAt == request.time
-          && str(request.resource.data.resolution, 0, 300)
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1;
-        allow update: if isAdmin() && resource.data.status == 'confirmed'
-          && changed().hasOnly(['status', 'resolution'])
-          && request.resource.data.status == 'voided'
-          && str(request.resource.data.resolution, 0, 300);
-        allow delete: if false;
-      }
-    }
-
-    // "my jobs" collection-group queries (worker: workerId == me, client: clientId == me)
-    match /{path=**}/claims/{claimId} {
-      allow read: if signedIn() && (resource.data.workerId == uid() || resource.data.clientId == uid() || isAdmin());
-    }
-
-    // ---------- strikes (fair-use ledger). Written by admins here, and by the scheduled edge worker (service account) ----------
-    // ---------- plan invoices: created and paid by the edge worker only (service account); people read their own, admins read all ----------
-    match /invoices/{invoiceId} {
-      allow get: if signedIn() && (resource.data.userId == uid() || isAdmin());
-      allow list: if signedIn() && (isAdmin() || resource.data.userId == uid());
+    // ---------- server-written collections (Pages Functions use the service account, which bypasses rules) ----------
+    match /unitStats/{unitId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
       allow write: if false;
     }
+    match /revealLogs/{id} { allow read: if isAdmin(); allow write: if false; }
+    match /revealCounts/{id} { allow read: if isAdmin(); allow write: if false; }
 
-    // ---------- plan counters (docs/commission.md) ----------
-    // billing/{userId}: wCount/wBought = jobs counted / jobs bought as a worker; cCount/cBought = the same as a client (jobs accepted on the person's requests).
-    // The limit is the free allowance (config/app) + Bought. Count can only change together with a real claim, so nobody can inflate or skip it;
-    // Bought changes only through the edge worker (payments) and admins, which write without these checks.
-    match /billing/{userId} {
-      function claimAt(rid, wid) { return /databases/$(database)/documents/requests/$(rid)/claims/$(wid); }
-      function cfg() { return get(/databases/$(database)/documents/config/app).data; }
-      // 'a:requestId:workerId': this transaction creates that claim and it is counted
-      function isAccept(k) {
-        return k.size() == 3 && k[0] == 'a' && k[2] == uid()
-          && !exists(claimAt(k[1], k[2])) && existsAfter(claimAt(k[1], k[2]))
-          && getAfter(claimAt(k[1], k[2])).data.get('billCounted', false) == true
-          && cfg().get('feesEnabled', false) == true;
-      }
-      // 'x:requestId:workerId': this transaction cancels that counted claim (accepted -> cancelled), by the worker or the client of it
-      function isCancel(k) {
-        return k.size() == 3 && k[0] == 'x'
-          && get(claimAt(k[1], k[2])).data.status == 'accepted'
-          && getAfter(claimAt(k[1], k[2])).data.status == 'cancelled'
-          && get(claimAt(k[1], k[2])).data.get('billCounted', false) == true
-          && (uid() == k[2] || uid() == get(claimAt(k[1], k[2])).data.clientId);
-      }
-
-      allow get: if signedIn() && (uid() == userId || isAdmin());
-      allow list: if isAdmin();
-      allow write: if isAdmin();
-
-      // worker side, own counters: +1 on accept, but only while below the limit (the pause)
-      allow create: if verified() && uid() == userId
-        && allKeys(['wCount', 'wBought', 'wKey', 'cCount', 'cBought', 'cKey'])
-        && request.resource.data.wCount == 1 && request.resource.data.wBought == 0 && request.resource.data.cCount == 0 && request.resource.data.cBought == 0 && request.resource.data.cKey == ''
-        && cfg().get('freeJobsWorker', 10) >= 1
-        && isAccept(request.resource.data.wKey.split(':'));
-      allow update: if verified() && uid() == userId
-        && changed().hasOnly(['wCount', 'wKey'])
-        && isAccept(request.resource.data.wKey.split(':'))
-        && resource.data.wCount < cfg().get('freeJobsWorker', 10) + resource.data.wBought
-        && request.resource.data.wCount == resource.data.wCount + 1;
-
-      // client side, written by the worker who accepts: +1 (no pause here: the client's open requests may still be accepted)
-      allow create: if verified() && uid() != userId
-        && allKeys(['wCount', 'wBought', 'wKey', 'cCount', 'cBought', 'cKey'])
-        && request.resource.data.cCount == 1 && request.resource.data.cBought == 0 && request.resource.data.wCount == 0 && request.resource.data.wBought == 0 && request.resource.data.wKey == ''
-        && isAccept(request.resource.data.cKey.split(':'))
-        && getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.clientId == userId;
-      allow update: if verified() && uid() != userId
-        && changed().hasOnly(['cCount', 'cKey'])
-        && isAccept(request.resource.data.cKey.split(':'))
-        && getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.clientId == userId
-        && request.resource.data.cCount == resource.data.cCount + 1;
-
-      // a cancelled job leaves the counters (never below zero)
-      allow update: if verified()
-        && changed().hasOnly(['wCount', 'wKey'])
-        && isCancel(request.resource.data.wKey.split(':'))
-        && request.resource.data.wKey.split(':')[2] == userId
-        && request.resource.data.wCount == (resource.data.wCount > 0 ? resource.data.wCount - 1 : 0);
-      allow update: if verified()
-        && changed().hasOnly(['cCount', 'cKey'])
-        && isCancel(request.resource.data.cKey.split(':'))
-        && get(claimAt(request.resource.data.cKey.split(':')[1], request.resource.data.cKey.split(':')[2])).data.clientId == userId
-        && request.resource.data.cCount == (resource.data.cCount > 0 ? resource.data.cCount - 1 : 0);
-      allow delete: if false;
+    // ---------- rentals: leases and payments are written only by Pages Functions (service account) ----------
+    match /leases/{id} {
+      allow read: if signedIn() && (resource.data.tenantId == request.auth.uid || resource.data.ownerId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+    match /payments/{id} {
+      allow read: if signedIn() && (resource.data.tenantId == request.auth.uid || resource.data.ownerId == request.auth.uid || isAdmin());
+      // Admin may only record the payout (transfer to the owner); status and amounts are server-only.
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payoutStatus', 'payoutAt', 'payoutRef'])
+        && resource.data.payoutStatus == 'pending' && request.resource.data.payoutStatus == 'paid'; // the admin can only record a transfer of released money; escrow (held) money is released only by the tenant's confirmation
+      allow create, delete: if false;
     }
 
-    // ---------- plans an admin sells: everyone signed in reads them (the price shown is the price the edge worker charges), admins manage them ----------
-    match /packages/{packageId} {
-      allow get, list: if signedIn();
-      allow write: if isAdmin();
+    // ---------- paid promotion (featured ads, broker plans): requests are written only by /api/promo; people read their own ----------
+    match /promoRequests/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow write: if false;
     }
+    match /promoRefs/{id} { allow read, write: if false; }
 
-    match /strikes/{strikeId} {
-      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == uid());
-      allow create: if isAdmin()
-        && allKeys(['userId', 'role', 'type', 'requestId', 'note', 'createdAt', 'by'])
-        && str(request.resource.data.userId, 1, 128)
-        && request.resource.data.role in ['client', 'worker']
-        && request.resource.data.type in ['late_cancel', 'no_response', 'conduct', 'warning', 'dispute', 'no_show']
-        && str(request.resource.data.requestId, 0, 80)
-        && str(request.resource.data.note, 0, 300)
-        && request.resource.data.by == 'admin'
+    // ---------- identity verification: status is readable by its owner and admins; the photos (idImages) by NO client, only /api/id-verify ----------
+    match /idVerifications/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+    match /idImages/{uid} { allow read, write: if false; }
+
+    // ---------- invitations: written only by /api/referral (service account). Nobody reads or writes them from a browser, not even admins: the API shapes what each person may see. ----------
+    match /referralCodes/{code} { allow read, write: if false; }
+    match /referralStats/{uid} { allow read, write: if false; }
+    match /referrals/{id} { allow read, write: if false; }
+
+    // ---------- phone-notification subscriptions: each one is the private address of a person's device. Only /api/push (service account) reads or writes them. ----------
+    match /pushSubs/{id} { allow read, write: if false; }
+
+    // ---------- reports ----------
+    match /reports/{id} {
+      allow create: if isActiveUser()
+        && id == request.auth.uid + '_' + request.resource.data.unitId
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'new'
+        && request.resource.data.reason in ['unavailable', 'wrong-info', 'scam', 'duplicate', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
         && request.resource.data.createdAt == request.time;
-      allow update: if false;
+      allow read, update: if isAdmin();
       allow delete: if isAdmin();
     }
 
-    // ---------- reports ----------
-    match /reports/{reportId} {
-      allow create: if verified()
-        && allKeys(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt'])
-        && request.resource.data.reporterId == uid()
-        && request.resource.data.targetType in ['request', 'worker', 'message']
-        && str(request.resource.data.targetId, 1, 100)
-        && str(request.resource.data.reason, 3, 500)
-        && request.resource.data.status == 'open'
-        && request.resource.data.createdAt == request.time;
+    // ---------- audit log: append-only, admin only ----------
+    match /auditLogs/{id} {
       allow read: if isAdmin();
-      allow update: if isAdmin() && changed().hasOnly(['status']);
-      allow delete: if false;
-    }
-
-
-    // ---------- reviews: aggregates are computed on read, so they cannot be forged ----------
-    match /reviews/{reviewId} {
-      allow get, list: if signedIn();
-      allow create: if verified()
-        && allKeys(['requestId', 'workerId', 'clientId', 'rating', 'text', 'createdAt'])
-        && reviewId == request.resource.data.requestId + '_' + request.resource.data.workerId
-        && request.resource.data.clientId == uid()
-        && request.resource.data.rating is int
-        && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
-        && str(request.resource.data.text, 0, 500) && noContact(request.resource.data.text)
-        && request.resource.data.createdAt == request.time
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
-        && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.resource.data.workerId))
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.resource.data.workerId)).data.status == 'confirmed';
+      allow create: if isAdmin() && request.resource.data.adminId == request.auth.uid;
       allow update, delete: if false;
     }
 
-    // ---------- in-app notifications (written best-effort by the other side right after a change to a claim) ----------
-    match /notifications/{userId}/items/{notifId} {
-      allow get, list: if signedIn() && uid() == userId;
-      allow create: if verified()
-        && allKeys(['type', 'requestId', 'fromId', 'message', 'read', 'createdAt'])
-        && request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed']
-        && request.resource.data.fromId == uid()
-        && request.resource.data.read == false
-        && str(request.resource.data.message, 1, 140) && noContact(request.resource.data.message) // free text shown to the other side: same contact guard as every other text
-        && request.resource.data.createdAt == request.time
-        && notifId.matches(request.resource.data.requestId + '_.*')
-        && (
-          // worker -> client
-          (request.resource.data.type in ['claim', 'done', 'cancelled_by_worker']
-            && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == userId
-            && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.auth.uid)))
-          // client -> worker
-          || (request.resource.data.type in ['agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed']
-            && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
-            && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(userId)))
-        );
-      allow update: if signedIn() && uid() == userId
-        && changed().hasOnly(['read']) && request.resource.data.read == true;
-      allow delete: if false;
-    }
-
-    // ---------- chat: removed on purpose. Clients and workers never talk directly; everything runs through the request, the agreed price and the notifications. ----------
-    match /threads/{threadId} {
-      allow read, write: if false;
-      match /messages/{messageId} { allow read, write: if false; }
-    }
+    match /{document=**} { allow read, write: if false; }
   }
 }

@@ -1,69 +1,125 @@
-import { useEffect, useState } from 'react'
-import PageHeader from '../components/PageHeader'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../lib/auth'
-import { listNotifications, markRead } from '../lib/notifications'
-import { friendlyError } from '../lib/errors'
-import { enablePush, pushStatus, type PushStatus } from '../lib/push'
-import { playChime, setSound, soundOn } from '../lib/sound'
-import { Empty, ErrorBox, Spinner, btnGhost, card } from '../components/ui'
-import type { NotificationDoc } from '../lib/types'
+import { collection, deleteDoc, doc, getDocs, limit, orderBy, query, startAfter, updateDoc, where, writeBatch, type QueryDocumentSnapshot } from 'firebase/firestore'
+import { useAuth } from '../contexts/AuthContext'
+import { useToast } from '../contexts/ToastContext'
+import { ar } from '../i18n/ar'
+import { db } from '../lib/firebase'
+import { fmtDate } from '../lib/format'
+import { CATEGORY_LABEL, mapNotif, notifChanged, notifLink, type Notif, type NotifCategory } from '../lib/notif'
+import { usePageMeta } from '../lib/seo'
+import { Empty, ErrorBox, Spinner } from '../components/ui'
+import { NotifPrefs } from '../components/NotifPrefs'
+import { PushSettings } from '../components/PushSettings'
 
-/** Where a notification leads: the client's requests or the worker's jobs, by who is looking at it. */
-function hrefFor(n: NotificationDoc, role: string | undefined): string {
-  if (n.requestId === 'account') return role === 'worker' ? '/dashboard' : '/my-requests'
-  if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return '/my-requests'
-  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client' || n.type === 'reviewed') return '/dashboard'
-  return role === 'worker' ? '/dashboard' : '/my-requests'
-}
+const PAGE = 30
+type Filter = 'all' | 'unread' | NotifCategory
+const FILTERS: Filter[] = ['all', 'unread', 'rentals', 'ads', 'favorites', 'search', 'invites', 'account']
+const label = (f: Filter): string => (f === 'all' ? 'الكل' : f === 'unread' ? 'غير المقروء' : CATEGORY_LABEL[f])
 
+/** /notifications: the whole inbox. Filter by kind, mark read, delete, and (below) phone notifications and what to receive. */
 export default function Notifications() {
-  const { user, profile } = useAuth()
-  const [items, setItems] = useState<NotificationDoc[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [status, setStatus] = useState<PushStatus>('unsupported')
-  const [pushMsg, setPushMsg] = useState('')
-  const [sound, setSoundState] = useState(soundOn())
-  useEffect(() => { pushStatus().then(setStatus).catch(() => setStatus('unsupported')) }, [])
+  usePageMeta({ title: 'الإشعارات', noindex: true })
+  const { user } = useAuth()
+  const toast = useToast()
+  const [items, setItems] = useState<Notif[] | null>(null)
+  const [last, setLast] = useState<QueryDocumentSnapshot | null>(null)
+  const [more, setMore] = useState(false)
+  const [err, setErr] = useState<unknown>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(async (append: boolean, from: QueryDocumentSnapshot | null) => {
     if (!user) return
-    listNotifications(user.uid).then(setItems).catch((e) => { setError(friendlyError(e)); setItems([]) })
+    setErr(null)
+    try {
+      const base = collection(db, 'users', user.uid, 'notifications')
+      const s = await getDocs(from && append ? query(base, orderBy('createdAt', 'desc'), startAfter(from), limit(PAGE)) : query(base, orderBy('createdAt', 'desc'), limit(PAGE)))
+      const rows = s.docs.map((d) => mapNotif(d.id, d.data()))
+      setItems((p) => (append ? [...(p ?? []), ...rows] : rows))
+      setLast(s.docs[s.docs.length - 1] ?? null)
+      setMore(s.docs.length === PAGE)
+    } catch (e) { setErr(e) }
   }, [user])
+  useEffect(() => { void load(false, null) }, [load])
 
-  async function open(n: NotificationDoc) {
-    if (!user || n.read) return
-    try { await markRead(user.uid, n.id); setItems((l) => l?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null) } catch (e) { setError(friendlyError(e)) }
+  const shown = useMemo(() => (items ?? []).filter((n) => (filter === 'all' ? true : filter === 'unread' ? !n.read : n.category === filter)), [items, filter])
+  const unreadLoaded = (items ?? []).filter((n) => !n.read).length
+
+  async function markRead(n: Notif) {
+    if (n.read) return
+    await updateDoc(doc(db, 'users', user!.uid, 'notifications', n.id), { read: true }).catch(() => undefined)
+    setItems((p) => p?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null); notifChanged()
   }
-  if (!items) return <Spinner />
+  async function remove(n: Notif) {
+    try { await deleteDoc(doc(db, 'users', user!.uid, 'notifications', n.id)); setItems((p) => p?.filter((x) => x.id !== n.id) ?? null); notifChanged() } catch { toast.err(ar.errors.generic) }
+  }
+  /** Marks EVERY unread notification (not just the ones on screen): up to 450 per tap, one batch. */
+  async function readAll() {
+    setBusy(true)
+    try {
+      const s = await getDocs(query(collection(db, 'users', user!.uid, 'notifications'), where('read', '==', false), limit(450)))
+      for (let i = 0; i < s.docs.length; i += 225) { const b = writeBatch(db); s.docs.slice(i, i + 225).forEach((d) => b.update(d.ref, { read: true })); await b.commit() }
+      setItems((p) => p?.map((x) => ({ ...x, read: true })) ?? null); notifChanged()
+      toast.ok(s.size ? 'اتحدّدت كلها كمقروءة' : 'مفيش إشعارات جديدة')
+    } catch { toast.err(ar.errors.generic) } finally { setBusy(false) }
+  }
+  async function clearRead() {
+    const rows = (items ?? []).filter((n) => n.read)
+    if (!rows.length || !window.confirm(`مسح ${rows.length} إشعار مقروء؟`)) return
+    setBusy(true)
+    try {
+      for (let i = 0; i < rows.length; i += 225) { const b = writeBatch(db); rows.slice(i, i + 225).forEach((n) => b.delete(doc(db, 'users', user!.uid, 'notifications', n.id))); await b.commit() }
+      setItems((p) => p?.filter((x) => !x.read) ?? null); notifChanged()
+    } catch { toast.err(ar.errors.generic) } finally { setBusy(false) }
+  }
+
   return (
-    <div className="max-w-2xl space-y-4">
-      <PageHeader title="Notifications" sub="Updates about your requests, jobs and messages." />
-      <ErrorBox message={error} />
-      {status === 'ask' && (
-        <p className="text-sm">
-          <button className={btnGhost} onClick={async () => { try { const r = await enablePush(user!.uid); setStatus(r === 'enabled' ? 'on' : 'blocked'); setPushMsg(r === 'enabled' ? '' : 'Permission was not granted.') } catch (e) { setError(friendlyError(e)) } }}>Turn on phone alerts</button>
-          {pushMsg && <span className="ml-2" role="status">{pushMsg}</span>}
-        </p>
-      )}
-      {status === 'on' && <p className="text-sm text-mu" role="status">✓ Phone alerts are on for this device. To get them on another phone, open Helpnear there and turn them on.</p>}
-      {status === 'blocked' && <p className="text-sm text-mu" role="status">Phone alerts are blocked for this site. To turn them on, allow notifications for this site in your browser or phone settings, then reload this page.</p>}
-      {status === 'install-first' && <p className="text-sm text-mu" role="status">To get alerts on an iPhone or iPad: tap the Share button, choose Add to Home Screen, open Helpnear from your Home Screen, then come back here and turn on alerts.</p>}
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        <button className={btnGhost} onClick={() => { setSound(!sound); setSoundState(!sound); if (!sound) playChime(true) }} aria-pressed={sound}>Notification sound: {sound ? 'On' : 'Off'}</button>
-        <button className={btnGhost} onClick={() => playChime(true)}>Test sound</button>
-      </p>
-      {items.length === 0 && <Empty>No notifications yet.</Empty>}
-      <ul className="space-y-2">
-        {items.map((n) => (
-          <li key={n.id} className={`${card} flex items-center justify-between text-sm ${n.read ? 'opacity-70' : 'font-semibold'}`}>
-            <span>{n.message}</span>
-            {n.requestId.startsWith('article-') && n.requestId !== 'article-failed'
-              ? <a href={`/blog/${n.requestId.slice(8)}`} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</a>
-              : <Link to={n.requestId === 'article-failed' ? '/admin' : hrefFor(n, profile?.role)} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</Link>}
-          </li>
+    <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-3xl">الإشعارات</h1>
+        <div className="flex flex-wrap gap-2 text-sm">
+          <button type="button" className="btn-ghost" disabled={busy} onClick={() => void readAll()}>تحديد الكل كمقروء</button>
+          <button type="button" className="btn-ghost text-danger" disabled={busy || !(items ?? []).some((n) => n.read)} onClick={() => void clearRead()}>مسح المقروء</button>
+        </div>
+      </div>
+
+      <div role="tablist" aria-label="تصنيف الإشعارات" className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button key={f} role="tab" type="button" aria-selected={filter === f} onClick={() => setFilter(f)} className={`btn !py-1.5 text-sm ${filter === f ? 'bg-nile-dark text-white dark:text-paper' : 'border border-line bg-surface'}`}>
+            {label(f)}{f === 'unread' && unreadLoaded > 0 ? ` (${unreadLoaded})` : ''}
+          </button>
         ))}
-      </ul>
+      </div>
+
+      {err ? <ErrorBox error={err} onRetry={() => void load(false, null)} /> : items === null ? <Spinner /> : shown.length === 0 ? (
+        <Empty title={items.length === 0 ? ar.account.notifEmpty : 'مفيش إشعارات في التصنيف ده.'} hint={items.length === 0 ? 'أي حاجة تخص عقودك وإعلاناتك ومفضلتك هتظهر هنا.' : more ? 'في إشعارات أقدم، اضغط «عرض الأقدم».' : undefined} />
+      ) : (
+        <ul className="space-y-3">
+          {shown.map((n) => {
+            const to = notifLink(n)
+            return (
+              <li key={n.id} className={`panel flex gap-3 p-4 ${n.read ? 'opacity-70' : 'border-nile'}`}>
+                <span aria-hidden="true" className={`mt-2 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : 'bg-nile'}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{n.title}</p>
+                  <p className="text-mute">{n.body}</p>
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mute">
+                    <span>{CATEGORY_LABEL[n.category]}</span><span>{fmtDate(n.createdAt)}</span>
+                    {to && <Link className="text-nile underline" to={to} onClick={() => void markRead(n)}>فتح</Link>}
+                    {!n.read && <button type="button" className="underline" onClick={() => void markRead(n)}>تحديد كمقروء</button>}
+                    <button type="button" className="text-danger underline" onClick={() => void remove(n)}>{ar.common.delete}</button>
+                  </p>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {more && items && <div className="text-center"><button type="button" className="btn-ghost" onClick={() => void load(true, last)}>عرض الأقدم</button></div>}
+
+      <PushSettings />
+      <NotifPrefs />
     </div>
   )
 }

@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /account
+Disallow: /me$
+Disallow: /notifications
+Disallow: /rentals
+Disallow: /login
+Disallow: /api/
+Disallow: /search?
+
+Sitemap: https://ejar-masr1.pages.dev/sitemap.xml
