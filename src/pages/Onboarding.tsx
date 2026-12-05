@@ -7,7 +7,7 @@ import { db } from '../lib/firebase'
 import { useAuth } from '../lib/auth'
 import { getAppConfig, getCategories, DEFAULT_CONFIG } from '../lib/catalog'
 import { CELL_PRECISION, MAX_MATCH_KEYS, MAX_WORK_AREAS, MAX_WORK_CITIES, RADIUS_OPTIONS, areaKey, areasOf, cellsCovering, encodeGeohash, loadCities, matchKeysFor, placeKey, type Place } from '../lib/geo'
-import PlacePicker from '../components/PlacePicker'
+import PlaceSelect from '../components/PlaceSelect'
 import { AreaMulti, useAreaMap } from '../components/AreaSelect'
 import { friendlyError } from '../lib/errors'
 import { ErrorBox, Field, Spinner, btn, btnGhost, input } from '../components/ui'
@@ -143,7 +143,7 @@ export default function Onboarding() {
         </div>
         {mode === 'radius' ? (<>
           {center && <p className="text-sm" role="status">Based in <strong>{center.city}, {center.state}</strong></p>}
-          <PlacePicker id="base-place" label={center ? 'Change your location' : 'Where are you based?'} hint="Type your city or let us find it from your location." onPick={setCenter} />
+          <PlaceSelect id="base-place" value={center} label={center ? 'Change your location' : 'Where are you based?'} hint="Choose your state and city, or let us find it from your location." onPick={setCenter} />
           <Field label="How far will you travel?" htmlFor="radius">
             <select id="radius" className={input} value={radius} onChange={(e) => setRadius(Number(e.target.value))}>
               {RADIUS_OPTIONS.map((r) => <option key={r} value={r}>{r} miles</option>)}
@@ -156,7 +156,7 @@ export default function Onboarding() {
             ))}
           </ul>
           <p className="text-xs text-mu" role="status">{workCities.length} of {MAX_WORK_CITIES} cities</p>
-          {workCities.length < MAX_WORK_CITIES && <PlacePicker id="add-city" label="Add a city" hint="Type the name, then tap it in the list." onPick={addCity} />}
+          {workCities.length < MAX_WORK_CITIES && <PlaceSelect id="add-city" label="Add a city" hint="Choose a state, then pick the city to add it." onPick={addCity} locate={false} />}
           {areaMap && workCities.map((c) => <AreaMulti key={placeKey(c)} city={c.city} areas={areasOf(areaMap, c)} picked={workAreas.filter((k) => k.startsWith(`${placeKey(c)}|`)).map((k) => k.slice(placeKey(c).length + 1))} onToggle={(n) => toggleArea(c, n)} onClear={() => clearAreas(c)} room={MAX_WORK_AREAS - workAreas.length} />)}
         </>)}
         {(mode === 'cities' ? workCities.length > 0 : Boolean(center)) && (

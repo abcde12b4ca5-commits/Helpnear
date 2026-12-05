@@ -6,12 +6,13 @@ import { findBlockedKeyword, getAppConfig, getCategories } from '../lib/catalog'
 import { CELL_PRECISION, encodeGeohash, haversineMiles, loadCities, nearestArea, placeForPin } from '../lib/geo'
 import { firstContactProblem } from '../lib/contactGuard'
 import { MAX_PHOTOS, compressImage } from '../lib/photos'
-import PlacePicker from '../components/PlacePicker'
+import PlaceSelect from '../components/PlaceSelect'
+import WhenPicker, { whenWords } from '../components/WhenPicker'
 import { AreaSelect, useAreas } from '../components/AreaSelect'
 import type { Place } from '../lib/geo'
 import { createRequests, getPostCooldownSeconds } from '../lib/requests'
 import { friendlyError } from '../lib/errors'
-import { MIN_LEAD_MINUTES, scheduleLimits } from '../lib/schedule'
+import { MIN_LEAD_MINUTES } from '../lib/schedule'
 import { ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../components/ui'
 import type { Category, Urgency } from '../lib/types'
 
@@ -40,7 +41,7 @@ export default function NewRequest() {
   const [area, setArea] = useState<string | null>(null) // null = not chosen yet, '' = whole city / not listed
   const areaList = useAreas(place)
   const [when, setWhen] = useState('')
-  const [limits] = useState(() => scheduleLimits(Date.now()))
+  const [openedAt] = useState(() => Date.now()) // for the live message under the date menus
   const errRef = useRef<HTMLDivElement>(null)
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null)
   // tapping the map suggests the closest neighborhood until the client picks one themselves (no effect needed: it is derived)
@@ -108,6 +109,7 @@ export default function NewRequest() {
     if (!place) { setError('Tap your home on the map, or search your city.'); return }
     const at = new Date(when)
     if (!when || Number.isNaN(at.getTime())) { setError('Choose the date and time you want the work done.'); return }
+    if (at.getTime() < Date.now()) { setError(`${whenWords(when)} has already passed. Choose a later day or time.`); return }
     if (at.getTime() < Date.now() + MIN_LEAD_MINUTES * 60_000) { setError(`Choose a time at least ${MIN_LEAD_MINUTES} minutes from now.`); return }
     if (at.getTime() > Date.now() + 29 * 86_400_000) { setError('Choose a date within the next 4 weeks.'); return }
     if (areaList.length > 0 && chosenArea === null) { setError(`Choose your area in ${place.city}, or tap "My area is not listed".`); return }
@@ -164,7 +166,7 @@ export default function NewRequest() {
     <form onSubmit={submit} className="space-y-5">
       <PageHeader eyebrow="New request" title="Post a request" sub="Tell us what, where and when. Workers who cover your city are notified." />
       <div className="hn-in max-w-xl" style={{ ['--i' as string]: 1 }}>
-        <PlacePicker id="place" label="Where is the work?" hint="Search your city, or just tap your home on the map below and the city fills in by itself. Workers only see the area. Your exact home is shared only with the worker you agree with." onPick={pickCity} onLocated={(p, c) => { if (haversineMiles(p.lat, p.lng, c.lat, c.lng) <= MAX_PIN_MILES) setPin(c) }} />
+        <PlaceSelect id="place" value={place} label="Where is the work?" hint="Choose your state, then your city, then your area. Or tap your home on the map below and they fill in by themselves. Workers only see the area. Your exact home is shared only with the worker you agree with." onPick={pickCity} onLocated={(p, c) => { if (haversineMiles(p.lat, p.lng, c.lat, c.lng) <= MAX_PIN_MILES) setPin(c) }} />
         {place && <p className="mt-1 text-sm text-ok" style={{ color: 'var(--ok)' }} role="status">✓ {place.city}, {place.state}{chosenArea ? ` · ${chosenArea}` : ''}</p>}
       </div>
       {areaList.length > 0 && place && (
@@ -224,9 +226,14 @@ export default function NewRequest() {
 
       <section className={`${card} space-y-4`} aria-labelledby="when">
         <h2 id="when" className="text-2xl">When do you want it done?</h2>
-        <Field label="Date and time" htmlFor="when-at" hint="Workers see this time before they accept, and only accept if they can be there. If the worker does not come, you can report it 2 hours after this time.">
-          <input id="when-at" type="datetime-local" required min={limits.min} max={limits.max} className={`${input} max-w-xs`} value={when} onChange={(e) => setWhen(e.target.value)} />
-        </Field>
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Date and time</p>
+          <p className="text-xs text-mu">Workers see this time before they accept, and only accept if they can be there. If the worker does not come, you can report it 2 hours after this time.</p>
+          <WhenPicker id="when-at" onChange={setWhen} />
+          {when && (whenDate && whenDate.getTime() < openedAt + MIN_LEAD_MINUTES * 60_000
+            ? <p className="text-sm text-danger-tx" role="alert">{whenWords(when)} has already passed. Choose a later day or time.</p>
+            : <p className="text-sm" role="status" style={{ color: 'var(--ok)' }}>✓ {whenWords(when)}</p>)}
+        </div>
 
       </section>
       <section className={`${card} space-y-4`} aria-labelledby="where">

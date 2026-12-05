@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { areasOf, loadAreas, type Area } from '../lib/geo'
+import { input } from './ui'
+
+const WHOLE = '__whole_city__' // the menu entry for "my area is not listed" (stored as an empty area)
 
 /** Loads the neighborhoods of a city (an empty list when we have none, or the file could not load: the whole city still works). */
 export function useAreas(place: { city: string; state: string } | null): Area[] {
@@ -19,16 +22,17 @@ export function useAreaMap(enabled: boolean): Record<string, [string, number, nu
  * Pick ONE neighborhood of the city (a request is in one place). `value`: null = not chosen yet, '' = "the whole city / not listed".
  * Tapping a dot on the map picks the same thing.
  */
-export function AreaSelect({ areas, value, onChange, label = 'Which area?', hint }: { areas: Area[]; value: string | null; onChange: (name: string) => void; label?: string; hint?: string }) {
+export function AreaSelect({ areas, value, onChange, label = 'Which area?', hint, id = 'area' }: { areas: Area[]; value: string | null; onChange: (name: string) => void; label?: string; hint?: string; id?: string }) {
   if (areas.length === 0) return null
   return (
-    <div className="space-y-2" role="group" aria-label={label}>
-      <p className="text-sm font-semibold">{label}</p>
+    <div className="space-y-2">
+      <label htmlFor={id} className="block text-sm font-semibold">{label}</label>
       {hint && <p className="text-xs text-mu">{hint}</p>}
-      <div className="hn-pick">
-        {areas.map((a) => <button type="button" key={a.name} className="hn-chipbtn" aria-pressed={value === a.name} onClick={() => onChange(a.name)}>{a.name}</button>)}
-        <button type="button" className="hn-chipbtn" aria-pressed={value === ''} onClick={() => onChange('')}>My area is not listed</button>
-      </div>
+      <select id={id} className={input} value={value === null ? '' : value === '' ? WHOLE : value} onChange={(e) => onChange(e.target.value === WHOLE ? '' : e.target.value)}>
+        <option value="" disabled>Choose an area</option>
+        {areas.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+        <option value={WHOLE}>My area is not listed</option>
+      </select>
     </div>
   )
 }
