@@ -6,6 +6,15 @@ const VAPID: string = import.meta.env.VITE_FIREBASE_VAPID_KEY ?? ''
 
 export const pushConfigured = Boolean(WORKER_URL && VAPID && import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID)
 
+/** The build settings phone alerts need and this site does not have (empty = all present). Names are the Cloudflare Pages variables. */
+export function pushConfigIssues(): string[] {
+  const missing: string[] = []
+  if (!WORKER_URL) missing.push('VITE_WORKER_URL')
+  if (!VAPID) missing.push('VITE_FIREBASE_VAPID_KEY')
+  if (!import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) missing.push('VITE_FIREBASE_MESSAGING_SENDER_ID')
+  return missing
+}
+
 export async function pushSupported(): Promise<boolean> {
   if (!pushConfigured || !('serviceWorker' in navigator) || !('Notification' in window)) return false
   const { isSupported } = await import('firebase/messaging')
@@ -119,4 +128,22 @@ export async function listenForeground(): Promise<void> {
     if (!n?.title) return
     void navigator.serviceWorker.getRegistration().then((r) => r?.showNotification(n.title ?? '', { body: n.body, icon: '/icon-192.png', vibrate: [120, 60, 120, 60, 240] } as NotificationOptions))
   })
+}
+
+/** Asks the worker to send a test alert to this account's devices and turns its answer into plain words (what arrived, or exactly why not). */
+export async function sendTestPush(): Promise<{ ok: boolean; message: string }> {
+  if (!WORKER_URL || !auth.currentUser) return { ok: false, message: 'Sign in first, and make sure VITE_WORKER_URL is set.' }
+  try {
+    const idToken = await auth.currentUser.getIdToken()
+    const res = await fetch(`${WORKER_URL}/push-test`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: '{}' })
+    if (res.status === 429) return { ok: false, message: 'Wait 30 seconds, then try again.' }
+    const body = (await res.json().catch(() => ({}))) as { devices?: number; sent?: number; failures?: { status: number; reason: string }[]; error?: string }
+    if (!res.ok) return { ok: false, message: `The notification server answered HTTP ${res.status}${body.error ? `: ${body.error}` : ''}.` }
+    const { devices = 0, sent = 0, failures = [] } = body
+    if (devices === 0 && failures.length === 0) return { ok: false, message: 'No device is saved for this account. Turn on alerts on this phone, then test again.' }
+    if (sent > 0 && failures.length === 0) return { ok: true, message: `Sent to ${sent} device${sent === 1 ? '' : 's'}. It should show up in a few seconds. If it does not, check the phone's notification settings for this browser or app.` }
+    return { ok: sent > 0, message: `${sent} of ${devices} sent. ${failures.map((f) => f.reason).join(' ')}` }
+  } catch {
+    return { ok: false, message: 'Could not reach the notification server. VITE_WORKER_URL may be wrong, or this site address is missing from ALLOWED_ORIGINS on the worker.' }
+  }
 }

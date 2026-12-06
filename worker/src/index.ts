@@ -1,12 +1,13 @@
 // Helpnear edge worker. Two jobs:
 //  POST /appcheck  : verify a Cloudflare Turnstile token, then mint a Firebase App Check token (custom provider).
 //  POST /push      : after a claim changes (accepted, price changed, agreed, done, confirmed, reopened, disputed, reviewed, cancelled), push the other side (FCM HTTP v1).
-//  POST /push-new  : after a client posts a request, push the workers whose service and area match it.
+//  POST /push-new  : after a client posts a request, notify the workers whose service and area match it (in the site's notification list and on their phones).
+//  POST /push-test : sends a test alert to the caller's own devices and says what Firebase answered.
 // Secrets: FIREBASE_SA_JSON, TURNSTILE_SECRET. See worker/README.md.
 import { signJwt } from './jwt'
 import { runPolicy } from './policy'
 import { handleAngles, handleGenerate, handleImages, handlePublish, handleRunNow, runArticleJob } from './articles'
-import { pushToAdmins, pushToUser } from './push'
+import { pushToAdmins, pushToUser, storeNotification, testPush } from './push'
 import { workerWantsRequest } from './areas'
 import { handleCheckout, handleDodoWebhook } from './billing'
 import { handleNotify } from './notify'
@@ -163,7 +164,7 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
   if (log.status === 409) return json({ sent: 0, reason: 'already sent' }, 200, cors)
   if (!log.ok) return json({ error: 'upstream error' }, 502, cors)
 
-  const max = Math.min(Math.max(Number.parseInt(env.MAX_NEW_PUSH ?? '10', 10) || 10, 1), 40)
+  const max = Math.min(Math.max(Number.parseInt(env.MAX_NEW_PUSH ?? '8', 10) || 8, 1), 40) // default 8: each worker costs 4 subrequests (notification + device list + 2 sends) inside the free plan's 50
   const [city, state, area] = [fsString(fields, 'city'), fsString(fields, 'state'), fsString(fields, 'area')]
   const q = await fsFetch(sa, `${base}:runQuery`, {
     method: 'POST',
@@ -181,10 +182,26 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
     if (!workerId || workerId === user.uid) continue
     if (workers >= max) break
     workers++
+    const where = city ? ` in ${area ? `${area}, ` : ''}${city}` : ''
+    await storeNotification(sa, env, workerId, `${requestId}_${workerId}_new`, requestId, 'new_request', `New request${where}: ${title}`) // shows in the site's bell and Notifications page
     sent += await pushToUser(sa, env, workerId, (city ? `New request in ${area ? `${area}, ` : ''}${city}` : 'New request near you').slice(0, 80), title, `${env.SITE_URL}/feed`, 2)
   }
   await pushToAdmins(sa, env, 'طلب جديد على الموقع', title)
   return json({ sent, workers }, 200, cors)
+}
+
+/** Sends a test alert to the caller's own devices. One call per 30 seconds per person. Tells the owner exactly why an alert does not arrive. */
+async function handlePushTest(req: Request, env: Env, cors: Record<string, string>): Promise<Response> {
+  const auth = req.headers.get('authorization') ?? ''
+  if (!auth.startsWith('Bearer ')) return json({ error: 'unauthorized' }, 401, cors)
+  let user
+  try { user = await verifyIdToken(auth.slice(7), env.FIREBASE_PROJECT_ID) } catch { return json({ error: 'unauthorized' }, 401, cors) }
+  if (!USER_ID.test(user.uid)) return json({ error: 'bad user id' }, 400, cors)
+  const sa = parseServiceAccount(env)
+  const log = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/pushLog?documentId=test_${user.uid}_${Math.floor(Date.now() / 30_000)}`, { method: 'POST', body: JSON.stringify({ fields: {} }) })
+  if (log.status === 409) return json({ error: 'wait 30 seconds before the next test' }, 429, cors)
+  if (!log.ok) return json({ error: 'upstream error', status: log.status }, 502, cors)
+  return json(await testPush(sa, env, user.uid, `${env.SITE_URL}/notifications`), 200, cors)
 }
 
 /** Admin-only: runs the fair-use rules now (the same code the schedule runs), so an admin can check it works. */
@@ -215,6 +232,7 @@ export default {
       if (path === '/appcheck') return await handleAppCheck(req, env, cors)
       if (path === '/push') return await handlePush(req, env, cors)
       if (path === '/push-new') return await handlePushNew(req, env, cors)
+      if (path === '/push-test') return await handlePushTest(req, env, cors)
       if (path === '/notify') return await handleNotify(req, env, cors)
       if (path === '/billing/checkout') return await handleCheckout(req, env, cors)
       if (path === '/webhooks/dodo') return await handleDodoWebhook(req, env, cors)

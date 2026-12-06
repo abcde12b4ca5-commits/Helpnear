@@ -192,7 +192,7 @@ export interface ReviewDoc {
   createdAt: Timestamp | null
 }
 
-export type NotificationType = 'system' | 'claim' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client' | 'reviewed'
+export type NotificationType = 'system' | 'claim' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client' | 'reviewed' | 'new_request'
 
 export interface NotificationDoc {
   id: string

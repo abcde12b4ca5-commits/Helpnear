@@ -1,5 +1,5 @@
 // Worker logic tests. Run with: npm run test:worker (no emulator needed).
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { b64url, importJwk, signJwt, verifyJwt, type Jwk } from '../worker/src/jwt'
 import { resetAccessTokenCache, verifyIdToken, type Env } from '../worker/src/google'
 import worker, { corsHeaders } from '../worker/src/index'
@@ -158,12 +158,15 @@ describe('POST /push', () => {
 
 describe('POST /push (client-side events) and /push-new', () => {
   const REQ = 'abcdefghij1234567890'
+  const stored: { to: string; id: string; body: { fields: Record<string, { stringValue?: string }> } }[] = []
+  beforeEach(() => { stored.length = 0 })
   const authed = async (claims: Record<string, unknown> = {}) => ({ authorization: `Bearer ${await idToken(claims)}` })
   const doc = (path: string, fields: Record<string, unknown>) => ({ name: `projects/proj/databases/(default)/documents/${path}`, fields })
   const mock = (opts: { claimStatus?: string; owner?: string; log?: number; reqFields?: Record<string, unknown>; workerRows?: unknown[]; claimOnly?: string } = {}) => {
     const sent: { token: string; title: string }[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') return new Response('{}')
+      if (url.includes('/notifications/') && url.includes('/items?documentId=')) { stored.push({ to: url.split('/notifications/')[1].split('/')[0], id: decodeURIComponent(url.split('documentId=')[1]), body: JSON.parse(String(init?.body)) as { fields: Record<string, { stringValue?: string }> } }); return new Response('{}') }
       if (url.includes('securetoken@system')) return Response.json({ keys: [publicJwk] })
       if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
       if (url.includes(`/requests/${REQ}/claims/worker9`)) return Response.json({ fields: { status: { stringValue: opts.claimStatus ?? 'confirmed' } } })
@@ -219,6 +222,55 @@ describe('POST /push (client-side events) and /push-new', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ sent: 1, workers: 1 })
     expect(sent).toEqual([{ token: 'tok-w1', title: 'New request near you' }])
+  })
+  it('/push-new also stores an in-app notification for each matched worker (bell and Notifications page), not for the owner', async () => {
+    mock({ reqFields: austinReq('Hyde Park'), workerRows: [cityWorker('wall', ['TX|Austin'], []), cityWorker('user1', ['TX|Austin'], [])] })
+    await worker.fetch(post('/push-new', { requestId: REQ }, await authed()), env())
+    expect(stored).toHaveLength(1)
+    expect(stored[0].to).toBe('wall')
+    expect(stored[0].id).toBe(`${REQ}_wall_new`)
+    expect(stored[0].body.fields.type.stringValue).toBe('new_request')
+    expect(stored[0].body.fields.message.stringValue).toBe('New request in Hyde Park, Austin: Cleaning: Clean my house')
+    expect(stored[0].body.fields.fromId.stringValue).toBe('system')
+  })
+  it('/push-test sends to the caller\'s own devices only, once per 30 seconds, and explains a Firebase refusal', async () => {
+    const sentTo: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') return new Response('{}')
+      if (url.includes('securetoken@system')) return Response.json({ keys: [publicJwk] })
+      if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
+      if (url.includes('/pushLog?')) return new Response('{}', { status: url.includes('documentId=test_user1_') && sentTo.length > 0 ? 409 : 200 })
+      if (url.includes('/users/user1/tokens')) return Response.json({ documents: [doc('users/user1/tokens/t1', { token: { stringValue: 'tok-user1' } })] })
+      if (url.includes('messages:send')) {
+        sentTo.push((JSON.parse(String(init?.body)) as { message: { token: string } }).message.token)
+        return new Response('{}')
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }))
+    const ok = await worker.fetch(post('/push-test', {}, await authed()), env())
+    expect(await ok.json()).toEqual({ devices: 1, sent: 1, failures: [] })
+    expect(sentTo).toEqual(['tok-user1'])
+    expect((await worker.fetch(post('/push-test', {}, await authed()), env())).status).toBe(429) // same 30-second window
+  })
+  it('/push-test says why Firebase refused (API not enabled)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') return new Response('{}')
+      if (url.includes('securetoken@system')) return Response.json({ keys: [publicJwk] })
+      if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
+      if (url.includes('/pushLog?')) return new Response('{}')
+      if (url.includes('/users/user1/tokens')) return Response.json({ documents: [doc('users/user1/tokens/t1', { token: { stringValue: 'tok-user1' } })] })
+      if (url.includes('messages:send')) return Response.json({ error: { message: 'API not enabled' } }, { status: 403 })
+      throw new Error(`unexpected fetch ${url}`)
+    }))
+    const out = (await (await worker.fetch(post('/push-test', {}, await authed()), env())).json()) as { devices: number; sent: number; failures: { status: number; reason: string }[] }
+    expect(out.devices).toBe(1)
+    expect(out.sent).toBe(0)
+    expect(out.failures[0].status).toBe(403)
+    expect(out.failures[0].reason).toContain('Firebase Cloud Messaging API')
+  })
+  it('/push-test needs a signed-in user', async () => {
+    mock()
+    expect((await worker.fetch(post('/push-test', {}), env())).status).toBe(401)
   })
   it('/push-new is owner-only and sends once per request', async () => {
     mock({ owner: 'someoneelse' })

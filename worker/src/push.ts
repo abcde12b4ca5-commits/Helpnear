@@ -49,3 +49,49 @@ export async function firstTime(sa: ServiceAccount, env: Env, id: string): Promi
   const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/pushLog?documentId=${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ fields: {} }) })
   return res.ok
 }
+
+/** Stores an in-app notification written by the server (the service account is not bound by the Firestore rules). Fixed id, so a repeat does nothing.
+ *  True only when it was created now. Never throws: the phone push does not depend on it. */
+export async function storeNotification(sa: ServiceAccount, env: Env, userId: string, id: string, requestId: string, type: string, message: string): Promise<boolean> {
+  try {
+    const fields: FsFields = {
+      type: { stringValue: type }, requestId: { stringValue: requestId }, fromId: { stringValue: 'system' },
+      message: { stringValue: message.slice(0, 140) }, read: { booleanValue: false }, createdAt: { timestampValue: new Date().toISOString() },
+    }
+    const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/notifications/${userId}/items?documentId=${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ fields }) })
+    return res.ok
+  } catch { return false }
+}
+
+export interface PushTestResult { devices: number; sent: number; failures: { status: number; reason: string }[] }
+
+/** What a failed FCM answer means, in words the site owner can act on. */
+function explainFcm(status: number, fcmMessage: string): string {
+  const detail = fcmMessage ? ` (${fcmMessage.slice(0, 160)})` : ''
+  if (status === 401 || status === 403) return `Firebase refused the sender, HTTP ${status}. Turn on "Firebase Cloud Messaging API" for this Google Cloud project, and check that the worker secret FIREBASE_SA_JSON is a key of the same project.${detail}`
+  if (status === 404 || status === 400) return `This device's saved address is no longer valid, so it was removed. Turn alerts off and on again on that device.${detail}`
+  return `Firebase answered HTTP ${status}.${detail}`
+}
+
+/** Sends a test alert to the caller's own devices (max 5) and reports, per device, what Firebase answered. Used by the "Send a test alert" button. */
+export async function testPush(sa: ServiceAccount, env: Env, userId: string, link: string): Promise<PushTestResult> {
+  const tokensRes = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/users/${userId}/tokens?pageSize=5`)
+  if (!tokensRes.ok) return { devices: 0, sent: 0, failures: [{ status: tokensRes.status, reason: `The saved devices of this account could not be read (HTTP ${tokensRes.status}). Check FIREBASE_PROJECT_ID and FIREBASE_SA_JSON on the worker.` }] }
+  const docs = ((await tokensRes.json()) as { documents?: { name: string; fields?: FsFields }[] }).documents ?? []
+  const icon = /^https?:\/\//.test(link) ? new URL('/icon-192.png', link).href : undefined
+  const out: PushTestResult = { devices: docs.length, sent: 0, failures: [] }
+  for (const d of docs) {
+    const token = fsString(d.fields, 'token')
+    if (!token) continue
+    const res = await fsFetch(sa, `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
+      method: 'POST',
+      body: JSON.stringify({ message: { token, notification: { title: 'Helpnear test alert', body: 'If you can read this on your phone, alerts work.' }, webpush: { notification: { icon, vibrate: VIBRATE, badge: icon }, fcm_options: { link } } } }),
+    })
+    if (res.ok) { out.sent++; continue }
+    let msg = ''
+    try { msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? '' } catch { /* no body */ }
+    out.failures.push({ status: res.status, reason: explainFcm(res.status, msg) })
+    if (res.status === 404 || res.status === 400) await fsFetch(sa, `https://firestore.googleapis.com/v1/${d.name}`, { method: 'DELETE' })
+  }
+  return out
+}
