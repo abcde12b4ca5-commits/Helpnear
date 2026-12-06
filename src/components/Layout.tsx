@@ -1,105 +1,193 @@
-import { useState } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
-import { ar } from '../i18n/ar'
-import { rt } from '../i18n/rent'
-import { useAuth } from '../contexts/AuthContext'
-import { ThemeToggle } from './ThemeToggle'
-import { NotificationBell } from './NotificationBell'
-import { ConfigNotice } from './ui'
-import { useCompareIds } from '../lib/compare'
-import { usePolicy } from '../lib/rentals'
-import { Logo } from './Logo'
-import { Wordmark } from './Wordmark'
-import { ScrollBar } from './ScrollBar'
-import { InstallBanner, InstallButton } from './InstallBanner'
-import { useSettings } from '../contexts/SettingsContext'
+import LogoMark from './LogoMark'
+import ThemeToggle from './ThemeToggle'
+import InstallButton from './InstallButton'
+import { InviteLink } from './InviteCard'
+import { splitBrand } from '../lib/brandName'
+import { useScrollFx, useScrollToTop } from '../lib/useScrollFx'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { brand } from '../config/brand'
+import { useAuth } from '../lib/auth'
+import { ensureAppCheck } from '../lib/firebase'
+import { getAppConfig } from '../lib/catalog'
+import { getUnreadCount } from '../lib/notifications'
+import { getBilling, isPaused } from '../lib/billing'
+import { listenForeground, refreshPushToken, showAppBadge } from '../lib/push'
+import PushPrompt from './PushPrompt'
+import { unlockAudio } from '../lib/sound'
+import { friendlyError } from '../lib/errors'
+import { btnGhost } from './ui'
+import { useRouteMeta } from '../lib/useRouteMeta'
 
-const linkCls = ({ isActive }: { isActive: boolean }) => `rounded-field px-3 py-2 hover:bg-line/60 ${isActive ? 'font-semibold text-nile' : ''}`
-
-export function Layout() {
-  const policy = usePolicy()
-  const compareCount = useCompareIds().length
-  const { user, profile, isAdmin, banned, signOut } = useAuth()
-  const [open, setOpen] = useState(false)
-  const close = () => setOpen(false)
-  const royal = useSettings().design === 'royal'
+function VerifyBanner() {
+  const { user, verified, resendVerification, refresh } = useAuth()
+  const [msg, setMsg] = useState('')
+  if (!user || verified) return null
+  const run = async (fn: () => Promise<void>, ok: string) => {
+    try { await fn(); setMsg(ok) } catch (e) { setMsg(friendlyError(e)) }
+  }
   return (
-    <div className="flex min-h-screen flex-col">
-      <ScrollBar />
-      <InstallBanner />
-      <ConfigNotice />
-      <header className={`sticky top-0 z-30 border-b backdrop-blur ${royal ? 'border-nile-dark/30 bg-paper/90' : 'border-line bg-paper/95'}`}>
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <Link to="/" className="flex items-center gap-2.5 font-display text-xl font-bold text-ink" onClick={close}>
-            {royal ? <><img src="/brand/emblem.webp" alt="" width={40} height={40} className="h-10 w-10 object-contain" /><Wordmark /></> : <><Logo size={38} uid="hdr" />{ar.brand}</>}
-          </Link>
-          <nav className="ms-4 hidden items-center gap-1 md:flex" aria-label="التنقل الرئيسي">
-            <NavLink to="/search" className={linkCls}>{ar.nav.search}</NavLink>
-            <NavLink to="/compare" className={linkCls}>{ar.nav.compare}{compareCount > 0 && <span className="ms-1.5 inline-flex min-w-5 justify-center rounded-full bg-nile-dark px-1.5 text-xs font-semibold text-white dark:text-paper" aria-label={`${compareCount}`}>{compareCount}</span>}</NavLink>
-            <a href="/blog" className={linkCls({ isActive: false })}>{ar.nav.blog}</a>
-          </nav>
-          <div className="ms-auto flex items-center gap-2">
-            {!royal && <ThemeToggle />}
-            {user && <NotificationBell />}
-            <Link to="/dashboard/new" className="btn-primary hidden sm:inline-flex">{ar.nav.add}</Link>
-            {user ? (
-              <div className="hidden items-center gap-1 md:flex">
-                <NavLink to="/me" className={linkCls}>{profile?.displayName ?? 'كل بياناتي'}</NavLink>
-                <NavLink to="/account" className={linkCls}>{ar.nav.account}</NavLink>
-                <NavLink to="/rentals" className={linkCls}>{rt.nav}</NavLink>
-                <NavLink to="/dashboard" className={linkCls}>{ar.nav.dashboard}</NavLink>
-                {isAdmin && <NavLink to="/admin" className={linkCls}>{ar.nav.admin}</NavLink>}
-                <NavLink to="/plans" className={linkCls}>الباقات</NavLink>
-                <NavLink to="/invite" className={linkCls}>ادعو صحابك</NavLink>
-                <button type="button" className="btn-ghost" onClick={() => void signOut()}>{ar.nav.logout}</button>
-              </div>
-            ) : (
-              <Link to="/login" className="btn-ghost hidden md:inline-flex">{ar.nav.login}</Link>
-            )}
-            <button type="button" className="btn-ghost md:hidden" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen((o) => !o)}>{ar.nav.menu}</button>
+    <div className="bg-warn-bg px-4 py-2 pt-20 text-center text-sm text-warn-tx" role="status">
+      Please verify your email to post or accept requests. We sent a link to {user.email}.{' '}
+      <button className="font-semibold underline" onClick={() => run(resendVerification, 'Verification email sent.')}>Resend</button>{' '}
+      <button className="font-semibold underline" onClick={() => run(refresh, 'Status refreshed.')}>I have verified</button>
+      {msg && <span className="ml-2">{msg}</span>}
+    </div>
+  )
+}
+
+export default function Layout({ children }: { children: ReactNode }) {
+  const { user, profile, isAdmin, signOut } = useAuth()
+  const { pathname } = useLocation()
+  const isHome = pathname === '/'
+  useRouteMeta()
+  const [maintenance, setMaintenance] = useState(false)
+  const [unread, setUnread] = useState(0)
+  const [feesOn, setFeesOn] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+  const [menuPath, setMenuPath] = useState<string | null>(null)
+  const menuOpen = menuPath === pathname // closes automatically when the route changes
+  useEffect(() => {
+    if (user && profile) getUnreadCount(user.uid).then((n) => { setUnread(n); showAppBadge(n) }).catch(() => undefined)
+  }, [user, profile])
+  // Sound and push while the site is open: the first tap allows audio, and people who turned push on hear the site's chime for each new notification.
+  useEffect(() => {
+    const unlock = () => { unlockAudio(); window.removeEventListener('pointerdown', unlock) }
+    window.addEventListener('pointerdown', unlock)
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
+  useEffect(() => { if (user && profile) void listenForeground().catch(() => undefined) }, [user, profile])
+  useEffect(() => { if (user && profile) void refreshPushToken(user.uid) }, [user, profile]) // people who allowed alerts keep working when the browser renews this device's token
+  const [mountedAt] = useState(() => Date.now())
+  // A signed-out visitor reading public pages (home, how it works, services, legal) does not need the maintenance flag, so they cost NO Firestore read.
+  // It is loaded for signed-in users and on the sign-in / sign-up pages, and then reused from the browser cache for 5 minutes.
+  const needsConfig = Boolean(user) || pathname === '/login' || pathname === '/signup'
+  useEffect(() => { if (needsConfig) ensureAppCheck() }, [needsConfig]) // sign-in/up pages warm up bot protection while the person types
+  useEffect(() => { if (needsConfig) getAppConfig().then((c) => { setMaintenance(c.maintenanceMode); setFeesOn(c.feesEnabled === true) }).catch(() => undefined) }, [needsConfig])
+  // Plans: an account that used all its jobs sees a banner with a link to the plans. One read, remembered for 5 minutes (and dropped when the payment page is open, which reads fresh).
+  useEffect(() => {
+    if (!user || !profile || !feesOn) return
+    const key = `hn_paused_${user.uid}`
+    let live = true
+    const run = async () => {
+      try {
+        const hit = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { at: number; v: boolean } | null
+        if (hit && Date.now() - hit.at < 300_000 && pathname !== '/plans') { if (live) setPaused(hit.v); return }
+      } catch { /* no storage: just read */ }
+      const [c, b] = await Promise.all([getAppConfig(), getBilling(user.uid)])
+      const v = isPaused(c, b, profile.role === 'worker' ? 'worker' : 'client')
+      if (live) setPaused(v)
+      try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), v })) } catch { /* optional */ }
+    }
+    run().catch(() => undefined)
+    return () => { live = false }
+  }, [user, profile, feesOn, pathname])
+  const showPaused = paused && Boolean(user && profile && feesOn) // signed out or plans off: never shown, whatever was remembered
+  useEffect(() => {
+    let ticking = false
+    const onScroll = () => {
+      if (ticking) return
+      ticking = true
+      requestAnimationFrame(() => { setScrolled(window.scrollY > 20); ticking = false })
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  const link = ({ isActive }: { isActive: boolean }) => `hn-link${isActive ? ' active' : ''}`
+  const mobileLink = ({ isActive }: { isActive: boolean }) => `block rounded-xl px-3 py-2 text-base font-semibold ${isActive ? 'bg-ye text-ink' : 'text-tx hover:bg-sf'}`
+  const solid = scrolled || !isHome || menuOpen
+  useScrollToTop()
+  useScrollFx(pathname)
+
+  const links = (cls: typeof link) => (<>
+    {user && profile?.role === 'client' && (<>
+      <NavLink to="/post" className={cls}>Post a request</NavLink>
+      <NavLink to="/my-requests" className={cls}>My requests</NavLink>
+    </>)}
+    {user && profile?.role === 'worker' && (<>
+      <NavLink to="/feed" className={cls}>Requests</NavLink>
+      <NavLink to="/dashboard" className={cls}>My jobs</NavLink>
+      <NavLink to="/profile" className={cls}>Profile</NavLink>
+    </>)}
+    {user && profile && <NavLink to="/notifications" className={cls}>Notifications{unread > 0 ? ` (${unread})` : ''}</NavLink>}
+    {user && profile && feesOn && <NavLink to="/plans" className={cls}>Plans{showPaused ? ' (renew)' : ''}</NavLink>}
+    {isAdmin && <NavLink to="/admin" className={cls}>Admin</NavLink>}
+  </>)
+
+  return (
+    <div className="flex min-h-screen flex-col bg-bg text-tx">
+      <a href="#main" className="sr-only focus:not-sr-only focus:p-2">Skip to content</a>
+      <div id="hn-progress" aria-hidden="true" />
+      <header className={`hn-nav${solid ? ' solid' : ''}`}>
+        {!solid && <p className="hn-trust">Free to use · No platform fee on jobs · Workers and clients across the U.S.</p>}
+        <nav className="hn-w flex h-16 items-center gap-2" aria-label="Main">
+          <Link to="/" className="hn-logo" aria-label={`${brand.name} home`}><i aria-hidden="true"><LogoMark /></i>{splitBrand(brand.name)[0]}<em>{splitBrand(brand.name)[1]}</em></Link>
+          <div className="hidden items-center gap-1 md:flex">
+            <a href="/services/" className="hn-link">Services</a>
+            <NavLink to="/how-it-works" className={link}>How it works</NavLink>
+            <a href="/blog" className="hn-link">Blog</a>
+            {links(link)}
+            <InstallButton />
+            <ThemeToggle />
+            {user
+              ? <><span className="hn-av mx-2" aria-hidden="true">{(profile?.displayName ?? user.email ?? '?').charAt(0).toUpperCase()}</span><button className={btnGhost} onClick={() => signOut()}>Sign out</button></>
+              : (<>
+                <NavLink to="/login" className={link}>Sign in</NavLink>
+                <Link to="/signup" className="hn-link">Hire a worker</Link>
+                <Link to="/signup?role=worker" className="hn-btn hn-y ml-2">Join as a worker</Link>
+              </>)}
           </div>
-        </div>
-        {open && (
-          <nav id="mobile-nav" className="flex flex-col gap-1 border-t border-line px-4 py-3 md:hidden" aria-label="القائمة">
-            <NavLink to="/search" className={linkCls} onClick={close}>{ar.nav.search}</NavLink>
-            <NavLink to="/dashboard/new" className={linkCls} onClick={close}>{ar.nav.add}</NavLink>
-            <a href="/blog" className={linkCls({ isActive: false })}>{ar.nav.blog}</a>
-            <NavLink to="/compare" className={linkCls} onClick={close}>{ar.nav.compare}{compareCount > 0 && <span className="ms-1.5 inline-flex min-w-5 justify-center rounded-full bg-nile-dark px-1.5 text-xs font-semibold text-white dark:text-paper" aria-label={`${compareCount}`}>{compareCount}</span>}</NavLink>
-            {user ? (
-              <>
-                <NavLink to="/me" className={linkCls} onClick={close}>كل بياناتي</NavLink>
-                <NavLink to="/account" className={linkCls} onClick={close}>{ar.nav.account}</NavLink>
-                <NavLink to="/rentals" className={linkCls} onClick={close}>{rt.nav}</NavLink>
-                <NavLink to="/dashboard" className={linkCls} onClick={close}>{ar.nav.dashboard}</NavLink>
-                {isAdmin && <NavLink to="/admin" className={linkCls} onClick={close}>{ar.nav.admin}</NavLink>}
-                <NavLink to="/plans" className={linkCls} onClick={close}>الباقات</NavLink>
-                <NavLink to="/invite" className={linkCls} onClick={close}>ادعو صحابك</NavLink>
-                <button type="button" className="rounded-field px-3 py-2 text-start hover:bg-line/60" onClick={() => { close(); void signOut() }}>{ar.nav.logout}</button>
-              </>
-            ) : (
-              <NavLink to="/login" className={linkCls} onClick={close}>{ar.nav.login}</NavLink>
-            )}
-          </nav>
+          <span className="md:hidden"><InstallButton variant="icon" /></span>
+          <span className="md:hidden"><ThemeToggle /></span>
+          <button
+            type="button"
+            className="grid h-10 w-10 place-items-center rounded-xl border border-bd bg-sf text-xl md:hidden"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-menu"
+            onClick={() => setMenuPath(menuOpen ? null : pathname)}
+          >{menuOpen ? '✕' : '☰'}</button>
+        </nav>
+        {menuOpen && (
+          <div id="mobile-menu" className="hn-w space-y-1 pb-4 md:hidden">
+            <a href="/services/" className="block rounded-xl px-3 py-2 text-base font-semibold text-tx hover:bg-sf">Services</a>
+            <NavLink to="/how-it-works" className={mobileLink}>How it works</NavLink>
+                <a href="/blog" className="block rounded-xl px-3 py-2 text-base font-semibold text-tx hover:bg-sf">Blog</a>
+            {links(mobileLink)}
+            {user && <InviteLink className={mobileLink({ isActive: false })} />}
+            <InstallButton variant="menu" />
+            {user
+              ? <button className={`${btnGhost} mt-2 w-full`} onClick={() => signOut()}>Sign out</button>
+              : (<>
+                <NavLink to="/login" className={mobileLink}>Sign in</NavLink>
+                <Link to="/signup" className="block rounded-xl px-3 py-2 text-base font-semibold text-tx hover:bg-sf">Hire a worker</Link>
+                <Link to="/signup?role=worker" className="hn-btn hn-y mt-2 w-full">Join as a worker</Link>
+              </>)}
+          </div>
         )}
       </header>
-      {banned && <div className="bg-danger px-4 py-2 text-center text-sm text-white dark:text-paper" role="alert">{ar.auth.banned}</div>}
-      <main className="flex-1"><Outlet /></main>
-      <footer className={`mt-16 border-t ${royal ? 'border-nile-dark/30 lattice' : 'border-line'}`}>
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-mute">
-          <Link to="/" className="flex w-fit items-center gap-2.5 font-display text-lg font-bold text-ink">{royal ? <Wordmark small /> : <><Logo size={34} uid="ftr" />{ar.brand}</>}</Link>
-          <nav className="flex flex-wrap gap-x-5 gap-y-2" aria-label="روابط الموقع">
-            <a href="/blog">{ar.footer.blog}</a>
-            <Link to="/about">{ar.footer.about}</Link>
-            <Link to="/features">مميزات الموقع</Link>
-            <Link to="/terms">{ar.footer.terms}</Link>
-            {policy?.visible !== false && <Link to="/payments-policy">سياسة الإيجار والدفع</Link>}
-            <Link to="/privacy">{ar.footer.privacy}</Link>
-            <Link to="/safety">{ar.footer.safety}</Link>
-            <Link to="/contact">{ar.footer.contact}</Link>
-          </nav>
-          <InstallButton className="btn-primary w-fit" />
-          <p>{ar.footer.disclaimer}</p>
-          <p>© {new Date().getFullYear()} {ar.footer.rights}</p>
+      <VerifyBanner />
+      {user && profile && pathname !== '/notifications' && <PushPrompt uid={user.uid} />}
+      {profile?.frozenUntil && profile.frozenUntil.toMillis() > mountedAt && (
+        <div className="bg-danger-bg px-4 py-2 pt-20 text-center text-sm text-danger-tx" role="alert">
+          Your account is limited until {profile.frozenUntil.toDate().toLocaleDateString('en-US')}{profile.frozenReason ? `: ${profile.frozenReason}` : '.'} You cannot {profile.role === 'worker' ? 'accept new requests' : 'post new requests'} until then. Contact support if you think this is a mistake.
+        </div>
+      )}
+      {showPaused && pathname !== '/plans' && <div className="bg-warn-bg px-4 py-2 pt-20 text-center text-sm text-warn-tx" role="alert">You have used all your jobs. <Link to="/plans" className="font-semibold underline">Choose a plan</Link> to continue.</div>}
+      {maintenance && <div className="bg-danger-bg px-4 py-2 pt-20 text-center text-sm text-danger-tx" role="alert">{brand.name} is in maintenance mode. Some actions may be unavailable.</div>}
+      {isHome
+        ? <main id="main" className="w-full flex-1">{children}</main>
+        : <main id="main" className={`mx-auto w-full flex-1 px-5 pb-10 pt-24 ${pathname.startsWith('/admin') || pathname === '/feed' || pathname === '/dashboard' ? 'max-w-6xl' : 'max-w-4xl'}`}>{children}</main>}
+      <footer className="hn-foot">
+        <div className="hn-w">
+          <p className="hn-fname font-display text-xl font-extrabold">{brand.name}</p>
+          <p>{brand.disclaimer} Licenses and insurance shown by workers are self-reported and not verified. Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p>
+          <p>
+            {!user && <><Link to="/signup">Need a worker? Post a job</Link> · </>}<Link to="/legal/terms">Terms</Link> · <Link to="/legal/privacy">Privacy</Link> · <Link to="/legal/guidelines">Community Guidelines</Link> · <Link to="/legal/disclaimer">Disclaimer</Link>{user && <InviteLink footer />} <InstallButton variant="footer" />
+          </p>
         </div>
       </footer>
     </div>
