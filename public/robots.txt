@@ -1,13 +1,16 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /chat/
+Disallow: /post
+Disallow: /my-requests
+Disallow: /profile
+Disallow: /feed
 Disallow: /dashboard
-Disallow: /account
-Disallow: /me$
+Disallow: /onboarding
 Disallow: /notifications
-Disallow: /rentals
+Disallow: /plans
 Disallow: /login
-Disallow: /api/
-Disallow: /search?
-
-Sitemap: https://ejar-masr1.pages.dev/sitemap.xml
+Disallow: /signup
+Sitemap: https://helpnear.pages.dev/sitemap.xml
+Sitemap: https://helpnear.pages.dev/sitemap-blog.xml
