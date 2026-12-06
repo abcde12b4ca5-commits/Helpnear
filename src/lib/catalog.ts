@@ -1,5 +1,5 @@
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
-import { db, ensureAppCheck } from './firebase'
+import { db, ensureAppCheck, WORKER_URL } from './firebase'
 import { cachedPersistent } from './cache'
 import type { AppConfig, Category, LegalDoc } from './types'
 
@@ -77,8 +77,23 @@ export function getAppConfig(): Promise<AppConfig> {
   })
 }
 
-export function getCategories(): Promise<Category[]> {
+/** The service list from the edge worker (it reads Firestore once per 10 minutes for everybody). null = not available: the caller reads Firestore itself. */
+async function categoriesViaWorker(): Promise<Category[] | null> {
+  if (!WORKER_URL) return null
+  try {
+    const res = await fetch(`${WORKER_URL}/categories`, { method: 'POST' }) // no headers and no body: a "simple" request, so the browser sends no extra preflight request
+    if (!res.ok) return null
+    const rows = (await res.json()) as Category[]
+    const ok = Array.isArray(rows) && rows.length > 0 && rows.every((c) => typeof c?.id === 'string' && typeof c.name === 'string' && typeof c.enabled === 'boolean' && Array.isArray(c.allowedServices) && Array.isArray(c.blockedKeywords) && Array.isArray(c.disabledStates))
+    return ok ? rows : null
+  } catch { return null }
+}
+
+/** `fresh: true` skips the worker's short cache (the admin's own list, right after an edit). */
+export function getCategories(opts: { fresh?: boolean } = {}): Promise<Category[]> {
   return cachedPersistent('categories', CATEGORIES_TTL, async () => {
+    const viaWorker = opts.fresh ? null : await categoriesViaWorker()
+    if (viaWorker) return viaWorker.sort((a, b) => a.name.localeCompare(b.name))
     ensureAppCheck()
     const snap = await getDocs(collection(db, 'categories'))
     return snap.docs.map((d) => ({ ...(d.data() as Omit<Category, 'id'>), id: d.id })).sort((a, b) => a.name.localeCompare(b.name))

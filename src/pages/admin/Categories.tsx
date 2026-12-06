@@ -53,8 +53,8 @@ export default function Categories() {
   const [err, setErr] = useState<string | null>(null)
   const [newId, setNewId] = useState('')
   const [newName, setNewName] = useState('')
-  const reload = () => { clearCache('categories'); getCategories().then(setCats).catch((e) => setErr(friendlyError(e))) }
-  useEffect(() => { getCategories().then(setCats).catch((e) => setErr(friendlyError(e))) }, [])
+  const reload = () => { clearCache('categories'); getCategories({ fresh: true }).then(setCats).catch((e) => setErr(friendlyError(e))) }
+  useEffect(() => { getCategories({ fresh: true }).then(setCats).catch((e) => setErr(friendlyError(e))) }, [])
 
   async function add() {
     if (!user || !/^[a-z0-9-]{2,60}$/.test(newId) || !newName.trim()) { setErr('استخدم معرّفًا بحروف إنجليزية صغيرة (حروف وأرقام وشرطات) واسمًا.'); return }

@@ -2,6 +2,7 @@
 //  POST /appcheck  : verify a Cloudflare Turnstile token, then mint a Firebase App Check token (custom provider).
 //  POST /push      : after a claim changes (accepted, price changed, agreed, done, confirmed, reopened, disputed, reviewed, cancelled), push the other side (FCM HTTP v1).
 //  POST /push-new  : after a client posts a request, notify the workers whose service and area match it (in the site's notification list and on their phones).
+//  POST /categories: the (public) service list, cached 10 minutes in the worker so visitors do not each read every category from Firestore.
 //  POST /push-test : sends a test alert to the caller's own devices and says what Firebase answered.
 // Secrets: FIREBASE_SA_JSON, TURNSTILE_SECRET. See worker/README.md.
 import { signJwt } from './jwt'
@@ -11,6 +12,7 @@ import { pushToAdmins, pushToUser, storeNotification, testPush } from './push'
 import { workerWantsRequest } from './areas'
 import { handleCheckout, handleDodoWebhook } from './billing'
 import { handleNotify } from './notify'
+import { handleCategories } from './categories'
 import { docsUrl, fsBool, fsFetch, fsString, getAccessToken, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields, type ServiceAccount } from './google'
 
 const APPCHECK_AUDIENCE = 'https://firebaseappcheck.googleapis.com/google.firebase.appcheck.v1.TokenExchangeService'
@@ -233,6 +235,7 @@ export default {
       if (path === '/push') return await handlePush(req, env, cors)
       if (path === '/push-new') return await handlePushNew(req, env, cors)
       if (path === '/push-test') return await handlePushTest(req, env, cors)
+      if (path === '/categories') return await handleCategories(env, cors)
       if (path === '/notify') return await handleNotify(req, env, cors)
       if (path === '/billing/checkout') return await handleCheckout(req, env, cors)
       if (path === '/webhooks/dodo') return await handleDodoWebhook(req, env, cors)

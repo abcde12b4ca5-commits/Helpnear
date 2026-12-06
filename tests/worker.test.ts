@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { b64url, importJwk, signJwt, verifyJwt, type Jwk } from '../worker/src/jwt'
 import { resetAccessTokenCache, verifyIdToken, type Env } from '../worker/src/google'
 import worker, { corsHeaders } from '../worker/src/index'
+import { resetCategoriesCache } from '../worker/src/categories'
 
 let pem = ''
 let publicJwk: Jwk
@@ -13,7 +14,7 @@ beforeAll(async () => {
   pem = toPem(await crypto.subtle.exportKey('pkcs8', pair.privateKey))
   publicJwk = { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' } as Jwk
 })
-afterEach(() => { vi.unstubAllGlobals(); resetAccessTokenCache() })
+afterEach(() => { vi.unstubAllGlobals(); resetAccessTokenCache(); resetCategoriesCache() })
 
 const getKey = async (kid: string) => (kid === 'k1' ? importJwk(publicJwk) : null)
 const nowSec = () => Math.floor(Date.now() / 1000)
@@ -347,5 +348,58 @@ describe('POST /push (client-side events) and /push-new', () => {
     mock()
     expect((await worker.fetch(post('/push-new', { requestId: REQ }), env())).status).toBe(401)
     expect((await worker.fetch(post('/push-new', { requestId: REQ }, await authed({ email_verified: false })), { ...env(), REQUIRE_VERIFIED_EMAIL: 'true' })).status).toBe(403)
+  })
+})
+
+describe('POST /categories (the service list, cached in the worker)', () => {
+  const catDoc = (id: string, over: Record<string, unknown> = {}) => ({
+    name: `projects/proj/databases/(default)/documents/categories/${id}`,
+    fields: { name: { stringValue: `Name ${id}` }, enabled: { booleanValue: true }, riskLevel: { stringValue: 'low' }, requiresLicenseCheck: { booleanValue: false }, allowedServices: { arrayValue: { values: [{ stringValue: 'a' }] } }, notes: { stringValue: '' }, ...over },
+  })
+  const stub = (docs: unknown[], fail = { on: false }) => {
+    const calls = { firestore: 0 }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
+      if (url.includes('/documents/categories')) { calls.firestore++; return fail.on ? new Response('{}', { status: 429 }) : Response.json({ documents: docs }) }
+      throw new Error(`unexpected fetch ${url}`)
+    }))
+    return calls
+  }
+  const ask = () => worker.fetch(new Request('https://w.example/categories', { method: 'POST', headers: { origin: 'https://site.example' } }), env())
+
+  it('returns every category in the shape the app uses, with empty lists where a field is missing', async () => {
+    stub([catDoc('handyman'), catDoc('tv', { enabled: { booleanValue: false }, disabledStates: { arrayValue: { values: [{ stringValue: 'NY' }] } } })])
+    const res = await ask()
+    expect(res.status).toBe(200)
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://site.example')
+    const rows = (await res.json()) as { id: string; name: string; enabled: boolean; allowedServices: string[]; blockedKeywords: string[]; disabledStates: string[] }[]
+    expect(rows.map((r) => r.id)).toEqual(['handyman', 'tv'])
+    expect(rows[0]).toMatchObject({ name: 'Name handyman', enabled: true, allowedServices: ['a'], blockedKeywords: [], disabledStates: [] })
+    expect(rows[1]).toMatchObject({ enabled: false, disabledStates: ['NY'] })
+  })
+  it('reads Firestore once for many visitors inside 10 minutes', async () => {
+    const calls = stub([catDoc('handyman')])
+    for (let i = 0; i < 25; i++) expect((await ask()).status).toBe(200)
+    expect(calls.firestore).toBe(1)
+  })
+  it('reads again after 10 minutes, and keeps serving the old list when Firestore refuses (quota used up)', async () => {
+    vi.useFakeTimers()
+    try {
+      const fail = { on: false }
+      const calls = stub([catDoc('handyman')], fail)
+      await ask()
+      vi.setSystemTime(Date.now() + 11 * 60_000)
+      await ask()
+      expect(calls.firestore).toBe(2)
+      fail.on = true
+      vi.setSystemTime(Date.now() + 11 * 60_000)
+      const res = await ask()
+      expect(res.status).toBe(200)
+      expect(((await res.json()) as { id: string }[])[0].id).toBe('handyman')
+    } finally { vi.useRealTimers() }
+  })
+  it('answers 502 only when there is no list at all yet and Firestore refuses', async () => {
+    stub([], { on: true })
+    expect((await ask()).status).toBe(502)
   })
 })
