@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { addMapControls } from './mapKit'
+
+/** From this zoom on, single houses are big enough to tell apart: the satellite photo switches on by itself (pin mode only). */
+const HOUSE_ZOOM = 16
 import type { Area } from '../lib/geo'
 
 // Free map (OpenStreetMap + satellite, no key). Loaded only on the pages that show a map (React.lazy), so the home page stays light.
@@ -38,7 +41,7 @@ export default function MapPicker({ center, value, onChange, readOnly = false, z
   useEffect(() => {
     if (!box.current || map.current) return
     const m = L.map(box.current, { center: [value?.lat ?? center.lat, value?.lng ?? center.lng], zoom: value ? Math.max(zoom, 17) : zoom, scrollWheelZoom: false, attributionControl: true })
-    addMapControls(m, box.current, readOnly ? {} : { onRecenter: () => { const p = pinRef.current; if (p) m.setView([p.lat, p.lng], Math.max(m.getZoom(), 17)) } })
+    addMapControls(m, box.current, readOnly ? {} : { autoSatelliteZoom: HOUSE_ZOOM, onRecenter: () => { const p = pinRef.current; if (p) m.setView([p.lat, p.lng], Math.max(m.getZoom(), 17)) } })
     // the page scrolls normally until the person clicks the map, then the wheel zooms it
     m.once('click', () => m.scrollWheelZoom.enable())
     map.current = m
@@ -105,5 +108,5 @@ export default function MapPicker({ center, value, onChange, readOnly = false, z
     if (m && a && !value) m.setView([a.lat, a.lng], Math.max(m.getZoom(), 14))
   }, [selectedArea]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={box} role="application" aria-label={label} className="hn-map" />
+  return <div ref={box} role="application" aria-label={label} className={readOnly ? 'hn-map' : 'hn-map hn-map-pick'} />
 }

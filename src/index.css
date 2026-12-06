@@ -402,6 +402,8 @@ button.ax-kpi:hover { border-color: var(--bd); }
 .leaflet-container { font: inherit; }
 /* maps: controls, neighborhood labels, full screen (no inline styles anywhere: the site's CSP blocks them) */
 .hn-map { position: relative; }
+.hn-map.hn-map-pick { height: 26rem; }
+@media (max-width: 40rem) { .hn-map.hn-map-pick { height: 22rem; } }
 .hn-map.hn-map-full { position: fixed; inset: 0; height: 100%; width: 100%; border-radius: 0; border: 0; z-index: 1000; }
 .hn-mapctl { display: flex; flex-direction: column; gap: 4px; }
 .hn-mapbtn { background: #fff; color: #1b1b1b; border: 2px solid rgba(0,0,0,.35); border-radius: .5rem; padding: .35rem .6rem; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.25); min-height: 2.25rem; }

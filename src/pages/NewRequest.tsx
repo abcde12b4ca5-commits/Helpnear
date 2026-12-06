@@ -17,6 +17,7 @@ import { ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../c
 import type { Category, Urgency } from '../lib/types'
 
 const MapPicker = lazy(() => import('../components/MapPicker'))
+const HOUSE_ZOOM = 16 // keep in sync with MapPicker: from here single houses can be told apart and a pin means one house
 const MAX_PIN_MILES = 30 // the pin must be near the chosen city
 const US_CENTER = { lat: 39.5, lng: -98.35 } // the map starts on the whole country until a city is picked or the person taps
 
@@ -242,9 +243,9 @@ export default function NewRequest() {
           <p className="text-xs text-mu">Private. Shown only to the worker you agree with, after you agree. Never shown to other workers or on the site.</p>
         </div>
         <div className="space-y-2">
-          <p className="text-sm">Zoom in and tap your home on the map, or drag the pin. The city fills in by itself.</p>
+          <p className="text-sm">Zoom in until you can see the roofs of the houses (the satellite photo turns on by itself), then tap your house, or drag the pin onto it. The city fills in by itself.</p>
           <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
-            <MapPicker center={place ?? US_CENTER} zoom={place ? 13 : 4} minPinZoom={12} focus={place} value={pin} onChange={(c) => void onMapPick(c)} label="Map: mark your home" areas={areaList} selectedArea={chosenArea ?? undefined} onAreaPick={(a) => setArea(a.name)} />
+            <MapPicker center={place ?? US_CENTER} zoom={place ? 13 : 4} minPinZoom={HOUSE_ZOOM} focus={place} value={pin} onChange={(c) => void onMapPick(c)} label="Map: mark your home" areas={areaList} selectedArea={chosenArea ?? undefined} onAreaPick={(a) => setArea(a.name)} />
           </Suspense>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={btnGhost} onClick={useMyPin} disabled={locating}>{locating ? 'Finding you...' : 'Use my current location'}</button>

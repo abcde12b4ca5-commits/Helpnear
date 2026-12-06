@@ -38,6 +38,11 @@ describe('MapPicker', () => {
     click(buttons()[0])
     expect(buttons()[0].textContent).toBe('Satellite')
   })
+  it('switches to the satellite photo (with street names) by itself when opened close to a house', () => {
+    mount(<MapPicker center={austin} value={{ lat: 30.3, lng: -97.7 }} label="Map" />) // a marked home opens at street level (zoom 17)
+    expect(buttons()[0].textContent).toBe('Map') // satellite is on, so the button offers the street map
+    expect([...document.querySelectorAll<HTMLImageElement>('.leaflet-tile')].some((i) => i.src.includes('World_Transportation'))).toBe(true) // street names over the photo
+  })
   it('goes full screen and back, and Escape closes it', () => {
     mount(<MapPicker center={austin} label="Map" />)
     const map = document.querySelector('.hn-map')!
