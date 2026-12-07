@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const getDocs = vi.fn()
 vi.mock('firebase/firestore', () => ({ collection: () => 'categories', doc: () => 'x', getDoc: vi.fn(), getDocs }))
-vi.mock('../../src/lib/firebase', () => ({ db: {}, ensureAppCheck: () => undefined, WORKER_URL: 'https://w.example' }))
+vi.mock('../../src/lib/firebase', () => ({ db: {}, ensureAppCheck: () => undefined, API_URL: 'https://w.example' }))
 
 const row = (id: string, name: string) => ({ id, name, enabled: true, riskLevel: 'low', requiresLicenseCheck: false, allowedServices: [], blockedKeywords: [], notes: '', disabledStates: [] })
 const fsDocs = [{ id: 'b', data: () => ({ name: 'B', enabled: true, allowedServices: [], blockedKeywords: [], disabledStates: [] }) }]

@@ -15,6 +15,8 @@ export const app = initializeApp({
 // Optional bot protection. Option A (recommended): Turnstile + our Worker mints App Check tokens (custom provider).
 // Option B: reCAPTCHA v3. Neither is active unless its env vars are set. Enforce in the Firebase console only after testing.
 export const WORKER_URL: string = (import.meta.env.VITE_WORKER_URL ?? '').replace(/\/$/, '')
+/** Where phone alerts and the service list are asked for. Same site (functions/api, no separate worker) unless VITE_WORKER_URL points somewhere else. */
+export const API_URL: string = WORKER_URL || '/api'
 const turnstileKey: string = import.meta.env.VITE_TURNSTILE_SITE_KEY ?? ''
 const recaptchaKey: string = import.meta.env.VITE_APPCHECK_SITE_KEY ?? ''
 /** Starts App Check (bot protection) the first time something actually needs Firebase. It is safe to call many times.

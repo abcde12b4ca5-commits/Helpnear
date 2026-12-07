@@ -1,15 +1,14 @@
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore'
-import { app, auth, db, WORKER_URL } from './firebase'
+import { API_URL, app, auth, db } from './firebase'
 import { playChime } from './sound'
 
 const VAPID: string = import.meta.env.VITE_FIREBASE_VAPID_KEY ?? ''
 
-export const pushConfigured = Boolean(WORKER_URL && VAPID && import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID)
+export const pushConfigured = Boolean(VAPID && import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID)
 
 /** The build settings phone alerts need and this site does not have (empty = all present). Names are the Cloudflare Pages variables. */
 export function pushConfigIssues(): string[] {
   const missing: string[] = []
-  if (!WORKER_URL) missing.push('VITE_WORKER_URL')
   if (!VAPID) missing.push('VITE_FIREBASE_VAPID_KEY')
   if (!import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) missing.push('VITE_FIREBASE_MESSAGING_SENDER_ID')
   return missing
@@ -92,10 +91,10 @@ export function showAppBadge(count: number): void {
 export type PushEvent = 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
 
 async function callWorker(path: string, body: Record<string, string>): Promise<void> {
-  if (!WORKER_URL || !auth.currentUser) return
+  if (!auth.currentUser) return
   try {
     const idToken = await auth.currentUser.getIdToken()
-    await fetch(`${WORKER_URL}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: JSON.stringify(body) })
+    await fetch(`${API_URL}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: JSON.stringify(body) })
   } catch { /* push is best-effort and never blocks the action */ }
 }
 
@@ -132,10 +131,10 @@ export async function listenForeground(): Promise<void> {
 
 /** Asks the worker to send a test alert to this account's devices and turns its answer into plain words (what arrived, or exactly why not). */
 export async function sendTestPush(): Promise<{ ok: boolean; message: string }> {
-  if (!WORKER_URL || !auth.currentUser) return { ok: false, message: 'Sign in first, and make sure VITE_WORKER_URL is set.' }
+  if (!auth.currentUser) return { ok: false, message: 'Sign in first.' }
   try {
     const idToken = await auth.currentUser.getIdToken()
-    const res = await fetch(`${WORKER_URL}/push-test`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: '{}' })
+    const res = await fetch(`${API_URL}/push-test`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: '{}' })
     if (res.status === 429) return { ok: false, message: 'Wait 30 seconds, then try again.' }
     const body = (await res.json().catch(() => ({}))) as { devices?: number; sent?: number; failures?: { status: number; reason: string }[]; error?: string }
     if (!res.ok) return { ok: false, message: `The notification server answered HTTP ${res.status}${body.error ? `: ${body.error}` : ''}.` }
@@ -144,6 +143,6 @@ export async function sendTestPush(): Promise<{ ok: boolean; message: string }> 
     if (sent > 0 && failures.length === 0) return { ok: true, message: `Sent to ${sent} device${sent === 1 ? '' : 's'}. It should show up in a few seconds. If it does not, check the phone's notification settings for this browser or app.` }
     return { ok: sent > 0, message: `${sent} of ${devices} sent. ${failures.map((f) => f.reason).join(' ')}` }
   } catch {
-    return { ok: false, message: 'Could not reach the notification server. VITE_WORKER_URL may be wrong, or this site address is missing from ALLOWED_ORIGINS on the worker.' }
+    return { ok: false, message: 'Could not reach the notification server. Check your internet connection, and that the latest version of the site has finished deploying.' }
   }
 }

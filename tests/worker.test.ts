@@ -403,3 +403,44 @@ describe('POST /categories (the service list, cached in the worker)', () => {
     expect((await ask()).status).toBe(502)
   })
 })
+
+describe('the site\'s own function for /api/push, /api/push-new, /api/push-test, /api/categories (no separate worker)', () => {
+  const pagesEnv = (over: Record<string, unknown> = {}) => ({ FIREBASE_SA_JSON: env().FIREBASE_SA_JSON, ...over })
+  const call = async (action: string, e: Record<string, unknown>, headers: Record<string, string> = {}, method = 'POST') => {
+    const { onRequest } = await import('../functions/api/[action]')
+    return onRequest({ request: new Request(`https://helpnear.pages.dev/api/${action}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: method === 'POST' ? '{}' : undefined }), env: e, params: { action } })
+  }
+  const stubGoogle = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('securetoken@system')) return Response.json({ keys: [publicJwk] })
+    if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
+    if (url.includes('/documents/categories')) return Response.json({ documents: [{ name: 'projects/helpnear-48ff5/databases/(default)/documents/categories/handyman', fields: { name: { stringValue: 'Handyman' }, enabled: { booleanValue: true } } }] })
+    if (url.includes('/pushLog?')) return new Response('{}')
+    if (url.includes('/users/user1/tokens')) return Response.json({ documents: [] })
+    throw new Error(`unexpected fetch ${url}`)
+  }))
+
+  it('exposes only the four routes: everything else of the worker stays closed', async () => {
+    for (const a of ['notify', 'run-policy', 'appcheck', 'billing', 'anything']) expect((await call(a, pagesEnv())).status).toBe(404)
+  })
+  it('only answers POST', async () => {
+    expect((await call('categories', pagesEnv(), {}, 'GET')).status).toBe(405)
+  })
+  it('says what to add when the secret is missing', async () => {
+    const res = await call('push-test', {})
+    expect(res.status).toBe(503)
+    expect(((await res.json()) as { error: string }).error).toContain('FIREBASE_SA_JSON')
+  })
+  it('serves the service list on the site\'s own address, with the project id defaulted', async () => {
+    stubGoogle()
+    const res = await call('categories', pagesEnv())
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { id: string; name: string }[])[0]).toMatchObject({ id: 'handyman', name: 'Handyman' })
+  })
+  it('runs /api/push-test for a signed-in user (token checked against the default project) and refuses without one', async () => {
+    stubGoogle()
+    expect((await call('push-test', pagesEnv({ FIREBASE_PROJECT_ID: 'proj' }))).status).toBe(401)
+    const ok = await call('push-test', pagesEnv({ FIREBASE_PROJECT_ID: 'proj' }), { authorization: `Bearer ${await idToken()}` })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ devices: 0, sent: 0, failures: [] })
+  })
+})

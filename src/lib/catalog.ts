@@ -1,5 +1,5 @@
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
-import { db, ensureAppCheck, WORKER_URL } from './firebase'
+import { API_URL, db, ensureAppCheck } from './firebase'
 import { cachedPersistent } from './cache'
 import type { AppConfig, Category, LegalDoc } from './types'
 
@@ -77,11 +77,10 @@ export function getAppConfig(): Promise<AppConfig> {
   })
 }
 
-/** The service list from the edge worker (it reads Firestore once per 10 minutes for everybody). null = not available: the caller reads Firestore itself. */
+/** The service list from the site's own function (it reads Firestore once per 10 minutes for everybody). null = not available: the caller reads Firestore itself. */
 async function categoriesViaWorker(): Promise<Category[] | null> {
-  if (!WORKER_URL) return null
   try {
-    const res = await fetch(`${WORKER_URL}/categories`, { method: 'POST' }) // no headers and no body: a "simple" request, so the browser sends no extra preflight request
+    const res = await fetch(`${API_URL}/categories`, { method: 'POST' }) // no headers and no body: a "simple" request, so the browser sends no extra preflight request
     if (!res.ok) return null
     const rows = (await res.json()) as Category[]
     const ok = Array.isArray(rows) && rows.length > 0 && rows.every((c) => typeof c?.id === 'string' && typeof c.name === 'string' && typeof c.enabled === 'boolean' && Array.isArray(c.allowedServices) && Array.isArray(c.blockedKeywords) && Array.isArray(c.disabledStates))
