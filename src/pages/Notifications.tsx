@@ -2,21 +2,12 @@ import { useEffect, useState } from 'react'
 import PageHeader from '../components/PageHeader'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { listNotifications, markRead } from '../lib/notifications'
+import { listNotifications, markRead, notificationTarget } from '../lib/notifications'
 import { friendlyError } from '../lib/errors'
 import { enablePush, pushConfigIssues, pushStatus, sendTestPush, type PushStatus } from '../lib/push'
 import { playChime, setSound, soundOn } from '../lib/sound'
 import { Empty, ErrorBox, Spinner, btnGhost, card } from '../components/ui'
 import type { NotificationDoc } from '../lib/types'
-
-/** Where a notification leads: the client's requests or the worker's jobs, by who is looking at it. */
-function hrefFor(n: NotificationDoc, role: string | undefined): string {
-  if (n.requestId === 'account') return role === 'worker' ? '/dashboard' : '/my-requests'
-  if (n.type === 'new_request') return '/feed'
-  if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return '/my-requests'
-  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client' || n.type === 'reviewed') return '/dashboard'
-  return role === 'worker' ? '/dashboard' : '/my-requests'
-}
 
 export default function Notifications() {
   const { user, profile } = useAuth()
@@ -75,9 +66,13 @@ export default function Notifications() {
         {items.map((n) => (
           <li key={n.id} className={`${card} flex items-center justify-between text-sm ${n.read ? 'opacity-70' : 'font-semibold'}`}>
             <span>{n.message}</span>
-            {n.requestId.startsWith('article-') && n.requestId !== 'article-failed'
-              ? <a href={`/blog/${n.requestId.slice(8)}`} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</a>
-              : <Link to={n.requestId === 'article-failed' ? '/admin' : hrefFor(n, profile?.role)} className="underline" onClick={() => open(n)}>{n.read ? 'View' : 'View and mark read'}</Link>}
+            {(() => {
+              const t = notificationTarget(n, profile?.role)
+              const label = n.read ? 'View' : 'View and mark read'
+              return t.external
+                ? <a href={t.to} className="underline" onClick={() => open(n)}>{label}</a>
+                : <Link to={t.to} className="underline" onClick={() => open(n)}>{label}</Link>
+            })()}
           </li>
         ))}
       </ul>

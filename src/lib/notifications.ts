@@ -15,8 +15,9 @@ export async function getUnreadCount(uid: string): Promise<number> {
   return n
 }
 
-export async function listNotifications(uid: string): Promise<NotificationDoc[]> {
-  const snap = await getDocs(query(collection(db, `notifications/${uid}/items`), orderBy('createdAt', 'desc'), limit(20)))
+/** `max` = how many of the newest to read: each one is a Firestore read (the bell panel asks for 8, the full page for 20). */
+export async function listNotifications(uid: string, max = 20): Promise<NotificationDoc[]> {
+  const snap = await getDocs(query(collection(db, `notifications/${uid}/items`), orderBy('createdAt', 'desc'), limit(max)))
   return snap.docs.map((d) => ({ ...(d.data() as Omit<NotificationDoc, 'id'>), id: d.id }))
 }
 
@@ -37,4 +38,15 @@ export async function sendNotification(args: { toId: string; fromId: string; wor
       type: args.type, requestId: args.requestId, fromId: args.fromId, message: args.message.slice(0, 140), read: false, createdAt: serverTimestamp(),
     })
   } catch { /* notifications are best-effort */ }
+}
+
+/** Where a notification leads, by what it is about and who is looking at it. `external` = a page outside the app (the blog), which needs a full page load. */
+export function notificationTarget(n: NotificationDoc, role: string | undefined): { to: string; external: boolean } {
+  if (n.requestId.startsWith('article-') && n.requestId !== 'article-failed') return { to: `/blog/${n.requestId.slice(8)}`, external: true }
+  if (n.requestId === 'article-failed') return { to: '/admin', external: false }
+  if (n.requestId === 'account') return { to: role === 'worker' ? '/dashboard' : '/my-requests', external: false }
+  if (n.type === 'new_request') return { to: '/feed', external: false }
+  if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return { to: '/my-requests', external: false }
+  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client' || n.type === 'reviewed') return { to: '/dashboard', external: false }
+  return { to: role === 'worker' ? '/dashboard' : '/my-requests', external: false }
 }

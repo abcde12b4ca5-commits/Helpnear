@@ -33,6 +33,17 @@ test('the phone menu opens, shows the sign-in and sign-up links, and closes', as
   await expect(menu).toBeHidden()
 })
 
+test('on a phone the site links sit in a bar under the header and the menu keeps only the account items', async ({ page }) => {
+  await page.goto('/')
+  const bar = page.getByRole('navigation', { name: 'Site' })
+  for (const name of ['Services', 'How it works', 'Blog']) await expect(bar.getByRole('link', { name })).toBeVisible()
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const menu = page.locator('#mobile-menu')
+  for (const name of ['Services', 'How it works', 'Blog']) await expect(menu.getByRole('link', { name })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(bar.getByRole('link', { name: 'Services' })).toBeVisible() // the bar stays while the menu is open
+})
+
 test('tap targets in the sign-up form are big enough (at least 24px, WCAG 2.2)', async ({ page }) => {
   await page.goto('/signup')
   for (const loc of [page.getByRole('button', { name: 'Create account' }), page.getByLabel('Email'), page.getByLabel('Password')]) {

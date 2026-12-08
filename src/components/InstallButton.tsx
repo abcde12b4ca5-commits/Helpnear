@@ -26,5 +26,5 @@ export default function InstallButton({ variant = 'pill' }: { variant?: Variant 
   if (variant === 'icon') return <button type="button" className="hn-theme" onClick={run} aria-label={label} title="Install app"><Icon /></button>
   if (variant === 'menu') return <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-base font-semibold text-tx hover:bg-sf" onClick={run}><Icon />Install the app</button>
   if (variant === 'footer') return <> · <button type="button" className="underline underline-offset-4 hover:text-white" onClick={run}>Install the app</button></>
-  return <button type="button" className="hn-install" onClick={run} aria-label={label}><Icon />Install app</button>
+  return <button type="button" className="hn-install" onClick={run}><Icon />Install app</button>
 }

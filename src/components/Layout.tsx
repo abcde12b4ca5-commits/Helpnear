@@ -14,6 +14,7 @@ import { getUnreadCount } from '../lib/notifications'
 import { getBilling, isPaused } from '../lib/billing'
 import { listenForeground, refreshPushToken, showAppBadge } from '../lib/push'
 import PushPrompt from './PushPrompt'
+import NotificationBell from './NotificationBell'
 import { unlockAudio } from '../lib/sound'
 import { friendlyError } from '../lib/errors'
 import { btnGhost } from './ui'
@@ -27,7 +28,7 @@ function VerifyBanner() {
     try { await fn(); setMsg(ok) } catch (e) { setMsg(friendlyError(e)) }
   }
   return (
-    <div className="bg-warn-bg px-4 py-2 pt-20 text-center text-sm text-warn-tx" role="status">
+    <div className="bg-warn-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-warn-tx" role="status">
       Please verify your email to post or accept requests. We sent a link to {user.email}.{' '}
       <button className="font-semibold underline" onClick={() => run(resendVerification, 'Verification email sent.')}>Resend</button>{' '}
       <button className="font-semibold underline" onClick={() => run(refresh, 'Status refreshed.')}>I have verified</button>
@@ -96,13 +97,14 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
+  const setUnreadAndBadge = (n: number) => { setUnread(n); showAppBadge(n) }
   const link = ({ isActive }: { isActive: boolean }) => `hn-link${isActive ? ' active' : ''}`
   const mobileLink = ({ isActive }: { isActive: boolean }) => `block rounded-xl px-3 py-2 text-base font-semibold ${isActive ? 'bg-ye text-ink' : 'text-tx hover:bg-sf'}`
   const solid = scrolled || !isHome || menuOpen
   useScrollToTop()
   useScrollFx(pathname)
 
-  const links = (cls: typeof link) => (<>
+  const links = (cls: typeof link, withNotifications = false) => (<>
     {user && profile?.role === 'client' && (<>
       <NavLink to="/post" className={cls}>Post a request</NavLink>
       <NavLink to="/my-requests" className={cls}>My requests</NavLink>
@@ -112,7 +114,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <NavLink to="/dashboard" className={cls}>My jobs</NavLink>
       <NavLink to="/profile" className={cls}>Profile</NavLink>
     </>)}
-    {user && profile && <NavLink to="/notifications" className={cls}>Notifications{unread > 0 ? ` (${unread})` : ''}</NavLink>}
+    {withNotifications && user && profile && <NavLink to="/notifications" className={cls}>Notifications{unread > 0 ? ` (${unread})` : ''}</NavLink>}
     {user && profile && feesOn && <NavLink to="/plans" className={cls}>Plans{showPaused ? ' (renew)' : ''}</NavLink>}
     {isAdmin && <NavLink to="/admin" className={cls}>Admin</NavLink>}
   </>)
@@ -123,13 +125,14 @@ export default function Layout({ children }: { children: ReactNode }) {
       <div id="hn-progress" aria-hidden="true" />
       <header className={`hn-nav${solid ? ' solid' : ''}`}>
         {!solid && <p className="hn-trust">Free to use · No platform fee on jobs · Workers and clients across the U.S.</p>}
-        <nav className="hn-w flex h-16 items-center gap-2" aria-label="Main">
+        <nav className="hn-w relative flex h-16 items-center gap-2" aria-label="Main">
           <Link to="/" className="hn-logo" aria-label={`${brand.name} home`}><i aria-hidden="true"><LogoMark /></i>{splitBrand(brand.name)[0]}<em>{splitBrand(brand.name)[1]}</em></Link>
           <div className="hidden items-center gap-1 md:flex">
             <a href="/services/" className="hn-link">Services</a>
             <NavLink to="/how-it-works" className={link}>How it works</NavLink>
             <a href="/blog" className="hn-link">Blog</a>
             {links(link)}
+            {user && profile && <NotificationBell uid={user.uid} role={profile.role} unread={unread} onUnreadChange={setUnreadAndBadge} />}
             <InstallButton />
             <ThemeToggle />
             {user
@@ -140,23 +143,26 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <Link to="/signup?role=worker" className="hn-btn hn-y ml-2">Join as a worker</Link>
               </>)}
           </div>
-          <span className="md:hidden"><InstallButton variant="icon" /></span>
+          <span className="hn-hide-narrow md:hidden"><InstallButton variant="icon" /></span>
           <span className="md:hidden"><ThemeToggle /></span>
+          {user && profile && <span className="md:hidden"><NotificationBell uid={user.uid} role={profile.role} unread={unread} onUnreadChange={setUnreadAndBadge} /></span>}
           <button
             type="button"
-            className="grid h-10 w-10 place-items-center rounded-xl border border-bd bg-sf text-xl md:hidden"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-bd bg-sf text-xl md:hidden"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
             onClick={() => setMenuPath(menuOpen ? null : pathname)}
           >{menuOpen ? '✕' : '☰'}</button>
         </nav>
+        <div className="hn-w hn-gbar md:hidden" role="navigation" aria-label="Site">
+          <a href="/services/" className="hn-link">Services</a>
+          <NavLink to="/how-it-works" className={link}>How it works</NavLink>
+          <a href="/blog" className="hn-link">Blog</a>
+        </div>
         {menuOpen && (
           <div id="mobile-menu" className="hn-w space-y-1 pb-4 md:hidden">
-            <a href="/services/" className="block rounded-xl px-3 py-2 text-base font-semibold text-tx hover:bg-sf">Services</a>
-            <NavLink to="/how-it-works" className={mobileLink}>How it works</NavLink>
-                <a href="/blog" className="block rounded-xl px-3 py-2 text-base font-semibold text-tx hover:bg-sf">Blog</a>
-            {links(mobileLink)}
+            {links(mobileLink, true)}
             {user && <InviteLink className={mobileLink({ isActive: false })} />}
             <InstallButton variant="menu" />
             {user
@@ -172,15 +178,15 @@ export default function Layout({ children }: { children: ReactNode }) {
       <VerifyBanner />
       {user && profile && pathname !== '/notifications' && <PushPrompt uid={user.uid} />}
       {profile?.frozenUntil && profile.frozenUntil.toMillis() > mountedAt && (
-        <div className="bg-danger-bg px-4 py-2 pt-20 text-center text-sm text-danger-tx" role="alert">
+        <div className="bg-danger-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-danger-tx" role="alert">
           Your account is limited until {profile.frozenUntil.toDate().toLocaleDateString('en-US')}{profile.frozenReason ? `: ${profile.frozenReason}` : '.'} You cannot {profile.role === 'worker' ? 'accept new requests' : 'post new requests'} until then. Contact support if you think this is a mistake.
         </div>
       )}
-      {showPaused && pathname !== '/plans' && <div className="bg-warn-bg px-4 py-2 pt-20 text-center text-sm text-warn-tx" role="alert">You have used all your jobs. <Link to="/plans" className="font-semibold underline">Choose a plan</Link> to continue.</div>}
-      {maintenance && <div className="bg-danger-bg px-4 py-2 pt-20 text-center text-sm text-danger-tx" role="alert">{brand.name} is in maintenance mode. Some actions may be unavailable.</div>}
+      {showPaused && pathname !== '/plans' && <div className="bg-warn-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-warn-tx" role="alert">You have used all your jobs. <Link to="/plans" className="font-semibold underline">Choose a plan</Link> to continue.</div>}
+      {maintenance && <div className="bg-danger-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-danger-tx" role="alert">{brand.name} is in maintenance mode. Some actions may be unavailable.</div>}
       {isHome
         ? <main id="main" className="w-full flex-1">{children}</main>
-        : <main id="main" className={`mx-auto w-full flex-1 px-5 pb-10 pt-24 ${pathname.startsWith('/admin') || pathname === '/feed' || pathname === '/dashboard' ? 'max-w-6xl' : 'max-w-4xl'}`}>{children}</main>}
+        : <main id="main" className={`mx-auto w-full flex-1 px-5 pb-10 pt-[8.5rem] md:pt-24 ${pathname.startsWith('/admin') || pathname === '/feed' || pathname === '/dashboard' ? 'max-w-6xl' : 'max-w-4xl'}`}>{children}</main>}
       <footer className="hn-foot">
         <div className="hn-w">
           <p className="hn-fname font-display text-xl font-extrabold">{brand.name}</p>
