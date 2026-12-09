@@ -422,6 +422,13 @@ describe('the site\'s own function for /api/push, /api/push-new, /api/push-test,
   it('exposes only the four routes: everything else of the worker stays closed', async () => {
     for (const a of ['notify', 'run-policy', 'appcheck', 'billing', 'anything']) expect((await call(a, pagesEnv())).status).toBe(404)
   })
+  it('refuses a big body before reading it', async () => {
+    const { onRequest } = await import('../functions/api/[action]')
+    const big = 'x'.repeat(30_000)
+    const asked = (headers: Record<string, string>) => onRequest({ request: new Request('https://helpnear.pages.dev/api/push', { method: 'POST', headers, body: big }), env: pagesEnv(), params: { action: 'push' } })
+    expect((await asked({ 'content-length': '30000' })).status).toBe(413)
+    expect((await asked({})).status).toBe(413) // no content-length header: caught after reading
+  })
   it('only answers POST', async () => {
     expect((await call('categories', pagesEnv(), {}, 'GET')).status).toBe(405)
   })

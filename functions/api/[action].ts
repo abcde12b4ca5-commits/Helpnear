@@ -9,6 +9,7 @@ import worker from '../../worker/src/index'
 import type { Env } from '../../worker/src/google'
 
 const DEFAULT_PROJECT = 'helpnear-48ff5' // the same fallback functions/_lib/blog.ts and functions/api/articles use
+const MAX_BODY = 20_000
 const ROUTES = new Set(['push', 'push-new', 'push-test', 'categories'])
 const reply = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
@@ -16,11 +17,15 @@ export const onRequest = async ({ request, env, params }: { request: Request; en
   const action = String(Array.isArray(params.action) ? params.action[0] : params.action ?? '')
   if (!ROUTES.has(action)) return reply({ error: 'not found' }, 404)
   if (request.method !== 'POST') return reply({ error: 'method not allowed' }, 405)
+  // Every body these routes take is a few hundred bytes of JSON: refuse anything bigger before reading it (a big upload would only cost memory).
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY) return reply({ error: 'body too large' }, 413)
   const e = env as Partial<Env>
   if (!e.FIREBASE_SA_JSON) return reply({ error: 'Phone alerts are not set up yet: add the secret FIREBASE_SA_JSON in Cloudflare Pages > Settings > Variables and secrets, then redeploy.' }, 503)
   const origin = new URL(request.url).origin
   const full = { ...e, FIREBASE_PROJECT_ID: e.FIREBASE_PROJECT_ID || DEFAULT_PROJECT, ALLOWED_ORIGINS: e.ALLOWED_ORIGINS || origin, SITE_URL: e.SITE_URL || origin } as Env
   // The body is copied as text: building a Request from another Request's stream needs extra options on some runtimes.
-  const inner = new Request(new URL(`/${action}`, request.url), { method: 'POST', headers: request.headers, body: await request.text() })
+  const body = await request.text()
+  if (body.length > MAX_BODY) return reply({ error: 'body too large' }, 413) // a request without a content-length header
+  const inner = new Request(new URL(`/${action}`, request.url), { method: 'POST', headers: request.headers, body })
   return worker.fetch(inner, full)
 }

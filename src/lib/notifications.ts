@@ -42,7 +42,8 @@ export async function sendNotification(args: { toId: string; fromId: string; wor
 
 /** Where a notification leads, by what it is about and who is looking at it. `external` = a page outside the app (the blog), which needs a full page load. */
 export function notificationTarget(n: NotificationDoc, role: string | undefined): { to: string; external: boolean } {
-  if (n.requestId.startsWith('article-') && n.requestId !== 'article-failed') return { to: `/blog/${n.requestId.slice(8)}`, external: true }
+  // The slug becomes part of an address: only the characters a slug can contain are allowed, whatever the stored text says.
+  if (/^article-[a-z0-9][a-z0-9-]{1,80}$/.test(n.requestId) && n.requestId !== 'article-failed') return { to: `/blog/${n.requestId.slice(8)}`, external: true }
   if (n.requestId === 'article-failed') return { to: '/admin', external: false }
   if (n.requestId === 'account') return { to: role === 'worker' ? '/dashboard' : '/my-requests', external: false }
   if (n.type === 'new_request') return { to: '/feed', external: false }

@@ -62,7 +62,7 @@ export default function Signup() {
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={over18} onChange={(e) => setOver18(e.target.checked)} /> I am 18 years old or older.</label>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
-        <span>I accept the <Link to="/legal/terms" target="_blank" className="underline">Terms of Service</Link> and <Link to="/legal/privacy" target="_blank" className="underline">Privacy Policy</Link>.</span>
+        <span>I accept the <Link to="/legal/terms" target="_blank" rel="noopener noreferrer" className="underline">Terms of Service</Link> and <Link to="/legal/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</Link>.</span>
       </label>
       <ErrorBox message={error} />
       <button className={`${btn} w-full`} disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button>

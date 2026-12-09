@@ -112,6 +112,9 @@ describe('notificationTarget', () => {
   ] as const)('%s (%s) for a %s goes to %s', (type, requestId, role, to) => {
     expect(notificationTarget(n('x', type, requestId), role)).toEqual({ to, external: false })
   })
+  it.each(['article-../../evil', 'article-/evil.com', 'article-a b', 'article-x', 'article-<script>'])('an article id that is not a clean slug (%s) never becomes a blog address', (id) => {
+    expect(notificationTarget(n('x', 'system', id), 'client').to.startsWith('/blog/')).toBe(false)
+  })
   it('an article leads to the blog, which needs a full page load', () => {
     expect(notificationTarget(n('x', 'system', 'article-my-post'), 'client')).toEqual({ to: '/blog/my-post', external: true })
   })
