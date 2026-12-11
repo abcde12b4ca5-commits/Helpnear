@@ -1,7 +1,7 @@
 // Blog articles: AI drafting (Cloudflare Workers AI, no key needed), stock photo lookup (Pexels, optional key), publishing, and the daily schedule.
 // Everything an admin triggers is checked against admins/{uid} first. The schedule only ever writes DRAFTS unless the admin chose "auto-publish".
 import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields } from './google'
-import { buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, gatePasses, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
+import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, gatePasses, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
 
 export const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const DAY = 86_400_000
@@ -85,10 +85,11 @@ export async function composeArticle(env: Env, spec: Spec, ctx: Context): Promis
   }
   const keyword = parsed.keyword || spec.keyword
   const meta = deriveMeta(parsed.body)
-  const photo = (await searchPhotos(env, parsed.imageQuery || keyword, 1))[0]
+  const photos = await searchPhotos(env, parsed.imageQuery || keyword, 4) // the first is the cover, the next two go inside the article
+  const photo = photos[0]
   return {
     title: parsed.title, slug: uniqueSlug(makeSlug(keyword, parsed.title), ctx.takenSlugs), keyword, seoTitle: parsed.seoTitle || parsed.title, description: parsed.description || meta.description, excerpt: parsed.excerpt || meta.excerpt,
-    body: parsed.body, imageUrl: photo?.imageUrl ?? '', imageAlt: photo?.imageAlt ?? `${keyword}`, imageCredit: photo?.imageCredit ?? '', imageCreditUrl: photo?.imageCreditUrl ?? '', videoUrl: '', category: parsed.category, imageQuery: parsed.imageQuery,
+    body: addInlinePhotos(parsed.body, photos.slice(1, 3)), imageUrl: photo?.imageUrl ?? '', imageAlt: photo?.imageAlt ?? `${keyword}`, imageCredit: photo?.imageCredit ?? '', imageCreditUrl: photo?.imageCreditUrl ?? '', videoUrl: '', category: parsed.category, imageQuery: parsed.imageQuery,
   }
 }
 

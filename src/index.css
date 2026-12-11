@@ -39,17 +39,17 @@
 
 /* Dark theme: used when the visitor picks it, or when their device prefers dark and they have not chosen. */
 :root[data-theme='dark'] {
-  --bg: #151515; --sf: #1f1f1f; --pl: #272727; --tx: #e3e3e3; --mu: #a8a8a8; --ln: #303030; --bd: #444444;
-  --bl: #e3e3e3; --ye: #8cbfa3; --btn: #e3e3e3; --am: #e8975f; --ink: #151515; --ac: #8cbfa3; --ok: #8be0bc;
+  --bg: #16233d; --sf: #1e2f4f; --pl: #263a5f; --tx: #e9effa; --mu: #aebdd8; --ln: #31466e; --bd: #3f5784;
+  --bl: #e9effa; --ye: #7fa8ea; --btn: #e9effa; --am: #e8975f; --ink: #16233d; --ac: #a9c6f5; --ok: #8be0bc;
   --warn-bg: #3a2a1b; --warn-tx: #f2b98a; --danger-bg: #3d1b17; --danger-tx: #ffb4a8;
-  --btn-tx: #151515; --btn-hover: #f0f0f0; --chip-tx: #9ed8b8; --chip-bd: #2f4a3b; --pill-g: #1e3329;
-  --nav-bg: rgba(21, 21, 21, .6); --nav-solid: rgba(21, 21, 21, .92); --hero-a: #1a1a1a; --hero-b: #151515;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .25); --shadow-lg: 0 10px 30px rgba(0, 0, 0, .5);
+  --btn-tx: #16233d; --btn-hover: #ffffff; --chip-tx: #bcd3f7; --chip-bd: #34518a; --pill-g: #223a63;
+  --nav-bg: rgba(22, 35, 61, .6); --nav-solid: rgba(22, 35, 61, .92); --hero-a: #1a2a49; --hero-b: #16233d;
+  --shadow: 0 1px 2px rgba(4, 10, 24, .4), 0 4px 14px rgba(4, 10, 24, .25); --shadow-lg: 0 10px 30px rgba(4, 10, 24, .5);
   color-scheme: dark;
 }
-:root[data-theme='dark'] .hn-hero::before { background: radial-gradient(circle, rgba(140, 191, 163, .10), transparent 65%); }
-:root[data-theme='dark'] .hn-foot { background: #101010; border-top-color: #303030; }
-:root[data-theme='dark'] .hn-trust { background: #0d0d0d; }
+:root[data-theme='dark'] .hn-hero::before { background: radial-gradient(circle, rgba(127, 168, 234, .12), transparent 65%); }
+:root[data-theme='dark'] .hn-foot { background: #101b32; border-top-color: #31466e; }
+:root[data-theme='dark'] .hn-trust { background: #0f1a30; }
 
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 5rem; background: var(--bg); }
@@ -148,6 +148,9 @@
   .hn-link { font-size: .875rem; font-weight: 600; color: var(--mu); white-space: nowrap; padding: .4rem .85rem; border-radius: 99px; transition: .2s; }
   .hn-link:hover { color: var(--tx); }
   .hn-link.active { background: var(--pl); color: var(--chip-tx); }
+  /* the static copy of the home sections can not carry style="" (CSP), so their top spacing is a class */
+  .hn-pt1 { padding-top: 1rem; }
+  .hn-pt2 { padding-top: 2rem; }
   /* Site links as a bar under the header on phones: the menu keeps only the account's own items */
   .hn-gbar { display: flex; gap: .25rem; overflow-x: auto; padding-bottom: .5rem; scrollbar-width: none; }
   .hn-gbar::-webkit-scrollbar { display: none; }
@@ -310,7 +313,7 @@
 
 /* ---------- Admin panel (Arabic, right-to-left). Scoped to .ad so the public site is untouched. ---------- */
 .ad { --side: #101010; --side2: #1b1b1b; --st: #b3b3b3; --stm: #808080; display: grid; gap: 1.5rem; grid-template-columns: 16.5rem minmax(0, 1fr); align-items: start; font-family: 'Segoe UI', Tahoma, 'Noto Sans Arabic', Inter, system-ui, sans-serif; letter-spacing: 0; line-height: 1.65; }
-:root[data-theme='dark'] .ad { --side: #0d0d0d; --side2: #181818; }
+:root[data-theme='dark'] .ad { --side: #0f1a30; --side2: #16233d; }
 /* negative letter-spacing breaks Arabic letter joining, so it is reset for everything inside the panel */
 .ad *, .ad h1, .ad h2, .ad h3 { letter-spacing: 0; font-family: inherit; }
 .ad h1, .ad h2, .ad h3 { line-height: 1.35; }

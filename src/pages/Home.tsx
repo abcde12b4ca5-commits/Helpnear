@@ -6,6 +6,8 @@ import { brand } from '../config/brand'
 // The hero pictures are CSS classes (i-handy, i-lawn ...) in index.css, so the page's HTML can show them before any script runs.
 
 import { TRADES } from '../lib/trades'
+import steps from '../config/home-steps.json'
+import homeCities from '../config/home-cities.json'
 const MARQUEE = TRADES.map(([, n]) => n)
 const SIDES = [
   { k: 'For workers', title: 'Want more work?', cls: 'w', points: ['Choose your trades, then your area: around your location, or the cities you pick.', 'See new requests near you and send your price.', 'No platform fee on jobs, and every review builds your name.'] },
@@ -19,11 +21,7 @@ const FEATURES: [string, string][] = [
   ['Reviews after every job', 'Clients and workers both leave a review.'],
   ['Available in all 50 states', 'Handyman, cleaning, painting, lawn care and more.'],
 ]
-const STEPS = [
-  { n: '1', title: 'Post it or join', text: 'Clients describe the job. Workers pick their trades and the areas they cover.' },
-  { n: '2', title: 'Get prices', text: 'Only workers who cover that city see the request, and they send an offer.' },
-  { n: '3', title: 'Done & rated', text: 'They agree the details and the worker is paid directly. Then both leave a review.' },
-]
+const STEPS: { n: string; title: string; text: string }[] = steps // src/config/home-steps.json: the same text is written into the page's HTML at build time (scripts/home-static.mjs)
 const NUMBERS: { n: number; suffix?: string; prefix?: string; label: string }[] = [
   { n: 50, label: 'states covered' },
   { n: TRADES.length, label: 'trades open' },
@@ -167,6 +165,17 @@ export default function Home() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section id="cities" className="hn-sec" style={{ paddingTop: '2rem' }}>
+        <div className="hn-w">
+          <p className="hn-k hn-rv">Cities</p>
+          <h2 className="hn-h2 hn-rv">Local help in cities across the U.S.</h2>
+          <ul className="hn-tg hn-rv">
+            {homeCities.map((c) => <li key={c.slug}><a href={`/locations/${c.slug}/`}><span>{c.state}</span>{c.name}</a></li>)}
+          </ul>
+          <p className="hn-rv hn-fine">Not on the list? Post your job anyway: workers who cover your ZIP code can see it. <a className="hn-bt" href="/locations/">See all cities →</a></p>
         </div>
       </section>
 

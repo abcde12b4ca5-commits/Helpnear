@@ -108,7 +108,7 @@ const LOGO_DATA = await readFile(new URL('../src/shared/logo-data.json', import.
 const LOGO = `<img src="${LOGO_DATA}" alt="" width="40" height="40" decoding="async">`
 const [BRAND_HEAD, BRAND_TAIL] = BRAND.length > 4 && BRAND.startsWith('Help') ? [BRAND.slice(0, 4), BRAND.slice(4)] : [BRAND, '']
 const css = `:root{--bg:#f5f8fc;--sf:#fff;--tx:#22324d;--mu:#566782;--ln:#dde5f1;--ye:#2a5eab;--ac:#1f4a8c;--am:#ce7742;color-scheme:light}
-:root[data-theme=dark]{--bg:#0c1527;--sf:#121e36;--tx:#eef3fb;--mu:#a8b6cf;--ln:#223152;--ye:#7fa8ea;--ac:#a9c6f5;--am:#e8975f;color-scheme:dark}
+:root[data-theme=dark]{--bg:#16233d;--sf:#1e2f4f;--tx:#e9effa;--mu:#aebdd8;--ln:#31466e;--ye:#7fa8ea;--ac:#a9c6f5;--am:#e8975f;color-scheme:dark}
 *{box-sizing:border-box;margin:0}html{scroll-behavior:smooth;background:var(--bg)}
 body{font:400 1rem/1.6 Inter,system-ui,sans-serif;background:var(--bg);color:var(--tx)}
 h1,h2,h3,.f{font-family:'Plus Jakarta Sans',system-ui,sans-serif;letter-spacing:-.035em;line-height:1.05;font-weight:800}
@@ -119,7 +119,8 @@ nav .w{display:flex;align-items:center;gap:1.4rem;height:4rem}
 .logo{display:flex;align-items:center;gap:.6rem;font:800 1.3rem 'Plus Jakarta Sans',sans-serif;letter-spacing:-.03em;margin-right:auto;text-decoration:none}
 .logo i{display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:.9rem;background:#fff;border:1px solid var(--ln);box-shadow:0 1px 2px rgba(34,50,77,.1)}.logo i img{width:2.15rem;height:2.15rem;object-fit:contain}.logo em{font-style:normal;color:var(--ye);margin-left:-.6rem}.logo i svg{width:1.5rem;height:1.5rem}
 nav a.l{font-size:.9rem;font-weight:600;color:var(--mu);text-decoration:none}nav a.l:hover{color:var(--tx)}
-@media(max-width:39.99rem){nav a.l{display:none}}
+nav .gb{display:none}
+@media(max-width:39.99rem){nav a.l{display:none}nav .gb{display:flex;height:auto;gap:.25rem;overflow-x:auto;scrollbar-width:none;padding-bottom:.55rem}nav .gb::-webkit-scrollbar{display:none}nav .gb a{flex:none;padding:.3rem .8rem;border-radius:99px;font-size:.88rem;font-weight:600;color:var(--mu);text-decoration:none}nav .gb a:hover{color:var(--tx)}}
 main{max-width:46rem;margin:0 auto;padding:3rem 1.25rem 2rem}
 h1{font-size:clamp(2.4rem,7vw,4rem);margin-bottom:1rem}
 h2{font-size:clamp(1.6rem,4vw,2.2rem);margin:2rem 0 .6rem}
@@ -163,9 +164,9 @@ ${FONT_PRELOAD}
 <meta name="color-scheme" content="light dark"><meta name="theme-color" content="#2a5eab"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="${esc(BRAND)}"><script src="/install.js?v=${INSTALL_VER}" defer></script><script>try{var t=localStorage.getItem('hn-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>${FONT_FACE}${css}</style>
 <script type="application/ld+json">${JSON.stringify(jsonld)}</script></head>
-<body><nav aria-label="Main"><div class="w"><a href="/" class="logo" aria-label="${esc(BRAND)} home"><i aria-hidden="true">${LOGO}</i>${esc(BRAND_HEAD)}<em>${esc(BRAND_TAIL)}</em></a><a class="l" href="/services/">Services</a><a class="l" href="/how-it-works">How it works</a><a class="l" href="/blog">Blog</a><a class="l" href="/login">Sign in</a><a class="cta y sm" href="/signup?role=worker">Join as a worker</a><button id=\"tg\" type=\"button\" aria-label=\"Switch between day and night mode\">◐</button></div></nav>
+<body><nav aria-label="Main"><div class="w"><a href="/" class="logo" aria-label="${esc(BRAND)} home"><i aria-hidden="true">${LOGO}</i>${esc(BRAND_HEAD)}<em>${esc(BRAND_TAIL)}</em></a><a class="l" href="/services/">Services</a><a class="l" href="/how-it-works/">How it works</a><a class="l" href="/blog">Blog</a><a class="l" href="/login">Sign in</a><a class="cta y sm" href="/signup?role=worker">Join as a worker</a><button id=\"tg\" type=\"button\" aria-label=\"Switch between day and night mode\">◐</button></div><div class="w gb"><a href="/services/">Services</a><a href="/how-it-works/">How it works</a><a href="/blog">Blog</a><a href="/login">Sign in</a></div></nav>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
-<footer><p class="f fb">${esc(BRAND)}</p><p>${esc(DISCLAIMER)} Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p><p><a href="/locations/">Cities</a> · <a href="/blog">Blog</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a></p></footer>
+<footer><p class="f fb">${esc(BRAND)}</p><p>${esc(DISCLAIMER)} Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p><p><a href="/pricing/">Pricing</a> · <a href="/locations/">Cities</a> · <a href="/blog">Blog</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a></p></footer>
 <script>document.getElementById('tg').addEventListener('click',function(){var n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('hn-theme',n)}catch(e){}})</script></body></html>`
 }
 
@@ -185,7 +186,7 @@ function faqFor(cat, where) {
 
 const { cats, source } = await loadData()
 const enabledCats = cats.filter((c) => c.enabled)
-const urls = [{ path: '/', pri: '1.0' }, { path: '/services/', pri: '0.8' }, { path: '/how-it-works', pri: '0.5' }]
+const urls = [{ path: '/', pri: '1.0' }, { path: '/services/', pri: '0.8' }, { path: '/how-it-works/', pri: '0.5' }, { path: '/pricing/', pri: '0.6' }]
 
 async function write(path, html) {
   const dir = `${OUT}${path}`
@@ -193,13 +194,37 @@ async function write(path, html) {
   await writeFile(`${dir}/index.html`, html)
 }
 
+// Pricing: one plain-text answer to "is it free / how much does it cost / does it charge workers", the questions AI assistants get most about a marketplace.
+const PRICING_FAQ = [
+  [`Is ${BRAND} free for clients?`, `Yes. Posting a request and getting prices from local workers is free. You only pay the worker you choose, at the price you agree with them.`],
+  [`Does ${BRAND} charge workers a fee?`, `At launch, workers can join, choose their services and areas, and send prices for free. ${BRAND} charges no platform fee on jobs.`],
+  [`Does ${BRAND} take a commission?`, `No. The platform fee on jobs is $0, and ${BRAND} does not handle the payment for a job, so there is nothing for it to take a cut of.`],
+  [`How do I pay a worker?`, `Directly. After you agree on the work and the price, you pay the worker yourself. ${BRAND} does not handle job payments.`],
+  [`How much does a home job cost?`, `It depends on the job and the worker. Post a request with the details and workers near you reply with their own prices, so you can compare them.`],
+  [`Will the pricing change?`, `${BRAND} is free to use at launch. Pricing can change in the future, and the current terms are always in the Terms of Service.`],
+]
+await write('/pricing', page({
+  title: `${BRAND} pricing | Free for clients and workers, no platform fee`,
+  description: `Is ${BRAND} free? Yes: posting a home job and sending prices is free, there is no platform fee on jobs, and you pay the worker directly.`,
+  keywords: 'is helpnear free, helpnear pricing, no platform fee, free home service requests, home service marketplace without fees, pay the worker directly',
+  path: '/pricing/', robots: 'index,follow',
+  jsonld: { '@context': 'https://schema.org', '@graph': [crumbs([['Home', '/'], ['Pricing', '/pricing/']]), faqLd(PRICING_FAQ)] },
+  body: `<header class="svc-hero"><span class="eyebrow">Pricing</span><h1>Is ${esc(BRAND)} free? Pricing and fees</h1><p class="lead">${esc(BRAND)} is free to use for clients and workers. The platform fee on jobs is $0, and you pay the worker directly.</p></header>
+<h2>What it costs</h2>
+<ul><li><strong>Clients:</strong> posting a request and getting prices from local workers is free.</li><li><strong>Workers:</strong> joining, choosing services and areas, and sending prices is free.</li><li><strong>The job itself:</strong> the price the worker quotes. Workers set their own prices, and you agree on the work and the price directly.</li><li><strong>Platform fee:</strong> $0 on jobs. ${esc(BRAND)} does not take a cut and does not handle job payments.</li></ul>
+<h2>Frequently asked questions</h2>${PRICING_FAQ.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('')}
+<p><a class="cta" href="/signup">Post a job free</a></p>
+<p class="note">${esc(DISCLAIMER)} Prices and terms can change: the current terms are in the <a href="/legal/terms">Terms of Service</a>.</p>
+<p><a href="/services/">Browse services</a> · <a href="/how-it-works/">How it works</a> · <a href="/locations/">Cities</a></p>`,
+}))
+
 // How it works (static copy of the SPA page so crawlers see real content)
 await write('/how-it-works', page({
   title: `How ${BRAND} works | Post a job, get prices, pay directly`,
   description: `See how ${BRAND} works: post a request, local workers send prices, you pay the worker directly with no platform fee. ${BRAND} never handles job payments.`,
   keywords: 'how it works, post a job online, get quotes from local workers, pay the worker directly, no platform fee, free home service requests',
-  path: '/how-it-works', robots: 'index,follow',
-  jsonld: { '@context': 'https://schema.org', '@graph': [crumbs([['Home', '/'], ['How it works', '/how-it-works']]), {
+  path: '/how-it-works/', robots: 'index,follow',
+  jsonld: { '@context': 'https://schema.org', '@graph': [crumbs([['Home', '/'], ['How it works', '/how-it-works/']]), {
     '@type': 'HowTo', name: `How ${BRAND} works`,
     step: [
       { '@type': 'HowToStep', name: 'Post it', text: 'Choose the service, pick your city, details, urgency and how many workers you need.' },
@@ -307,9 +332,10 @@ ${jobs.length ? `<h2>Popular jobs in ${esc(c.name)}</h2><ul>${jobs.map((j) => `<
   }))
 }
 
-await writeFile(`${OUT}/sitemap.xml`, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u.path}</loc><lastmod>${new Date().toISOString().slice(0, 10)}</lastmod><priority>${u.pri}</priority></url>`).join('\n')}\n</urlset>\n`)
+// No lastmod tag: every page used to say "changed today" on every deploy, which tells search engines nothing and teaches them to ignore the dates.
+await writeFile(`${OUT}/sitemap.xml`, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u.path}</loc><priority>${u.pri}</priority></url>`).join('\n')}\n</urlset>\n`)
 await writeFile(`${OUT}/robots.txt`, `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /chat/\nDisallow: /post\nDisallow: /my-requests\nDisallow: /profile\nDisallow: /feed\nDisallow: /dashboard\nDisallow: /onboarding\nDisallow: /notifications\nDisallow: /plans\nDisallow: /login\nDisallow: /signup\nSitemap: ${SITE}/sitemap.xml\nSitemap: ${SITE}/sitemap-blog.xml\n`)
-await writeFile(`${OUT}/llms.txt`, `# ${BRAND}\n> Free marketplace connecting clients with local home-service workers anywhere in the United States. ${DISCLAIMER}\n\n## Key pages\n- [How ${BRAND} works](${SITE}/how-it-works): post a request, workers send prices, you pay the worker directly\n- [All services](${SITE}/services/): every home service that can be requested\n- [Cities](${SITE}/locations/): city guides with seasonal home needs and local FAQs\n- [Blog](${SITE}/blog): home service guides and cost guides\n- [Terms](${SITE}/legal/terms), [Privacy](${SITE}/legal/privacy), [Community Guidelines](${SITE}/legal/guidelines), [Disclaimer](${SITE}/legal/disclaimer)\n\n## Services\n${enabledCats.map((c) => `- [${c.name}](${SITE}/services/${c.id}/)`).join('\n')}\n`)
+await writeFile(`${OUT}/llms.txt`, `# ${BRAND}\n> Free marketplace connecting clients with local home-service workers anywhere in the United States. ${DISCLAIMER}\n\n${BRAND} here means this site, ${SITE.replace('https://', '')}: a marketplace for home and yard jobs in the United States.\n\n## Key pages\n- [How ${BRAND} works](${SITE}/how-it-works/): post a request, workers send prices, you pay the worker directly\n- [All services](${SITE}/services/): every home service that can be requested\n- [Pricing](${SITE}/pricing/): free for clients and workers, no platform fee, you pay the worker directly\n- [Cities](${SITE}/locations/): city guides with seasonal home needs and local FAQs\n- [Blog](${SITE}/blog): home service guides and cost guides\n- [Terms](${SITE}/legal/terms), [Privacy](${SITE}/legal/privacy), [Community Guidelines](${SITE}/legal/guidelines), [Disclaimer](${SITE}/legal/disclaimer)\n\n## Services\n${enabledCats.map((c) => `- [${c.name}](${SITE}/services/${c.id}/)`).join('\n')}\n`)
 // Template for the blog pages that functions/ renders at the edge: same head, menu, footer and styles as every static page.
 // The .tpl extension keeps it out of the sitemap and is scanned by scripts/headers.mjs, so the inline code in it is allowed by the CSP.
 await writeFile(`${OUT}/_blog-shell.tpl`, page({ title: '%%TITLE%%', description: '%%DESC%%', path: '%%PATH%%', robots: 'index,follow', body: '%%BODY%%', jsonld: '%%JSONLD%%' }))

@@ -12,6 +12,7 @@ import { AreaSelect, useAreas } from '../components/AreaSelect'
 import type { Place } from '../lib/geo'
 import { createRequests, getPostCooldownSeconds } from '../lib/requests'
 import { friendlyError } from '../lib/errors'
+import { diagnosePostDenied } from '../lib/postDiagnosis'
 import { MIN_LEAD_MINUTES } from '../lib/schedule'
 import { ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../components/ui'
 import type { Category, Urgency } from '../lib/types'
@@ -143,7 +144,11 @@ export default function NewRequest() {
       nav('/my-requests')
     } catch (err) {
       console.error('post failed', err)
-      setError(isPermissionDenied(err) ? 'We could not post your request right now. Please try again in a minute. If it keeps happening, contact support.' : friendlyError(err))
+      if (isPermissionDenied(err)) {
+        const why = await diagnosePostDenied(user.uid, place.state, positions.map((p) => p.categoryId)).catch(() => [] as string[])
+        console.error('post refused because:', why)
+        setError(`We could not post your request. ${why.length ? `Reason: ${why.join(' ')}` : 'Please try again in a minute. If it keeps happening, contact support.'}`)
+      } else setError(friendlyError(err))
     } finally { setBusy(false) }
   }
 

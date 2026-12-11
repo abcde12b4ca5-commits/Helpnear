@@ -1,0 +1,62 @@
+[
+ {
+  "slug": "new-york-ny",
+  "name": "New York",
+  "state": "NY"
+ },
+ {
+  "slug": "los-angeles-ca",
+  "name": "Los Angeles",
+  "state": "CA"
+ },
+ {
+  "slug": "chicago-il",
+  "name": "Chicago",
+  "state": "IL"
+ },
+ {
+  "slug": "houston-tx",
+  "name": "Houston",
+  "state": "TX"
+ },
+ {
+  "slug": "phoenix-az",
+  "name": "Phoenix",
+  "state": "AZ"
+ },
+ {
+  "slug": "philadelphia-pa",
+  "name": "Philadelphia",
+  "state": "PA"
+ },
+ {
+  "slug": "san-antonio-tx",
+  "name": "San Antonio",
+  "state": "TX"
+ },
+ {
+  "slug": "san-diego-ca",
+  "name": "San Diego",
+  "state": "CA"
+ },
+ {
+  "slug": "dallas-tx",
+  "name": "Dallas",
+  "state": "TX"
+ },
+ {
+  "slug": "jacksonville-fl",
+  "name": "Jacksonville",
+  "state": "FL"
+ },
+ {
+  "slug": "austin-tx",
+  "name": "Austin",
+  "state": "TX"
+ },
+ {
+  "slug": "fort-worth-tx",
+  "name": "Fort Worth",
+  "state": "TX"
+ }
+]

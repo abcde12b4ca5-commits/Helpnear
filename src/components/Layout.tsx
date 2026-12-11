@@ -129,7 +129,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <Link to="/" className="hn-logo" aria-label={`${brand.name} home`}><i aria-hidden="true"><LogoMark /></i>{splitBrand(brand.name)[0]}<em>{splitBrand(brand.name)[1]}</em></Link>
           <div className="hidden items-center gap-1 md:flex">
             <a href="/services/" className="hn-link">Services</a>
-            <NavLink to="/how-it-works" className={link}>How it works</NavLink>
+            <NavLink to="/how-it-works/" className={link}>How it works</NavLink>
             <a href="/blog" className="hn-link">Blog</a>
             {links(link)}
             {user && profile && <NotificationBell uid={user.uid} role={profile.role} unread={unread} onUnreadChange={setUnreadAndBadge} />}
@@ -157,7 +157,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
         <div className="hn-w hn-gbar md:hidden" role="navigation" aria-label="Site">
           <a href="/services/" className="hn-link">Services</a>
-          <NavLink to="/how-it-works" className={link}>How it works</NavLink>
+          <NavLink to="/how-it-works/" className={link}>How it works</NavLink>
           <a href="/blog" className="hn-link">Blog</a>
         </div>
         {menuOpen && (
@@ -192,6 +192,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <p className="hn-fname font-display text-xl font-extrabold">{brand.name}</p>
           <p>{brand.disclaimer} Licenses and insurance shown by workers are self-reported and not verified. Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p>
           <p>
+            <a href="/services/">Services</a> · <a href="/locations/">Cities</a> · <Link to="/how-it-works/">How it works</Link> · <a href="/pricing/">Pricing</a> · <a href="/blog">Blog</a><br />
             {!user && <><Link to="/signup">Need a worker? Post a job</Link> · </>}<Link to="/legal/terms">Terms</Link> · <Link to="/legal/privacy">Privacy</Link> · <Link to="/legal/guidelines">Community Guidelines</Link> · <Link to="/legal/disclaimer">Disclaimer</Link>{user && <InviteLink footer />} <InstallButton variant="footer" />
           </p>
         </div>

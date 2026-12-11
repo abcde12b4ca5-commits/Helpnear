@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { callWorker, deleteArticle, EMPTY_ARTICLE, getArticleSettings, listArticles, saveArticle, saveArticleSettings, type Angle, type ArticleDoc, type ArticleSettings, type Photo, type RunNowResult } from '../../lib/articles'
-import { BLOG_CATEGORIES, checkArticle, guessCategory, makeSlug, MAX_PER_TITLE, MAX_QUEUE, parseQueue, renderMarkdown, fillSiteTokens, type ArticleFields } from '../../shared/articles'
+import { addInlinePhotos, BLOG_CATEGORIES, checkArticle, guessCategory, makeSlug, MAX_PER_TITLE, MAX_QUEUE, parseQueue, renderMarkdown, fillSiteTokens, type ArticleFields } from '../../shared/articles'
 import { friendlyError } from '../../lib/errors'
 import { brand } from '../../config/brand'
 import { ErrorBox, Field, Pill, btn, btnGhost, card, input } from '../../components/ui'
@@ -249,7 +249,8 @@ function Editor({ start, others, onClose }: { start: { id: string | null; fields
             <Field label="وصف الصورة" htmlFor="a-alt"><input id="a-alt" dir="ltr" className={input} value={f.imageAlt} onChange={(e) => set({ imageAlt: e.target.value })} /></Field>
             <button type="button" className={btnGhost} onClick={findPhotos} disabled={busy}>البحث عن صور مجانية</button>
             {photos.length > 0 && <div className="grid grid-cols-3 gap-2">{photos.map((p) => <button type="button" key={p.imageUrl} onClick={() => set({ ...p })} aria-label={`استخدام الصورة: ${p.imageAlt}`}><img src={p.imageUrl} alt="" className="aspect-square w-full rounded object-cover" /></button>)}</div>}
-            <p className="text-xs text-mu">يمكن عرض صور Pexels فقط. يُضاف اسم المصوّر تحت الصورة.</p>
+            {photos.length > 1 && <button type="button" className={btnGhost} onClick={() => set({ body: addInlinePhotos(f.body, photos.filter((p) => p.imageUrl !== f.imageUrl).slice(0, 2)) })}>إضافة صورتين داخل نص المقال</button>}
+            <p className="text-xs text-mu">يمكن عرض صور Pexels فقط. يُضاف اسم المصوّر تحت الصورة. زر "إضافة صورتين" يضع الصور بين الفقرات، ولا يغيّر مقالًا فيه صور بالفعل.</p>
           </section>
           <section className={`${card} space-y-2`} aria-labelledby="a-vid">
             <h2 id="a-vid" className="text-base">الفيديو (اختياري)</h2>

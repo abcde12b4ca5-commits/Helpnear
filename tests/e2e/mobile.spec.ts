@@ -44,6 +44,15 @@ test('on a phone the site links sit in a bar under the header and the menu keeps
   await expect(bar.getByRole('link', { name: 'Services' })).toBeVisible() // the bar stays while the menu is open
 })
 
+test('the static pages show the same site links in a bar on a phone, and none twice', async ({ page }) => {
+  await page.goto('/pricing/')
+  const main = page.getByRole('navigation', { name: 'Main' })
+  for (const name of ['Services', 'How it works', 'Blog', 'Sign in']) await expect(main.getByRole('link', { name })).toHaveCount(1)
+  await expect(main.getByRole('link', { name: 'How it works' })).toBeVisible()
+  await expect(main.getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/how-it-works/')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
 test('tap targets in the sign-up form are big enough (at least 24px, WCAG 2.2)', async ({ page }) => {
   await page.goto('/signup')
   for (const loc of [page.getByRole('button', { name: 'Create account' }), page.getByLabel('Email'), page.getByLabel('Password')]) {

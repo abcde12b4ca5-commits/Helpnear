@@ -25,14 +25,15 @@ function setTag(selector: string, create: () => HTMLElement, attr: string, value
 export function useRouteMeta() {
   const { pathname } = useLocation()
   useEffect(() => {
-    const meta = PUBLIC[pathname] ?? LEGAL[pathname.replace(/\/$/, '')]
+    const bare = pathname.replace(/\/$/, '') || '/'
+    const meta = PUBLIC[bare] ?? LEGAL[bare]
     const isPublic = Boolean(meta) || PUBLIC_PREFIX.some((p) => pathname.startsWith(p))
     if (meta) {
       document.title = meta.title
       setTag('meta[name="description"]', () => Object.assign(document.createElement('meta'), { name: 'description' }), 'content', meta.description)
     }
     const origin = window.location.origin
-    setTag('link[rel="canonical"]', () => Object.assign(document.createElement('link'), { rel: 'canonical' }), 'href', `${origin}${pathname}`)
+    setTag('link[rel="canonical"]', () => Object.assign(document.createElement('link'), { rel: 'canonical' }), 'href', `${origin}${bare === '/how-it-works' ? '/how-it-works/' : pathname}`) // that page is served at the address WITH the slash (the one without redirects to it)
     // The admin is written in Arabic already. Without this Chrome offers to "translate" it and its translate widget is blocked by our CSP (console error).
     const noTranslate = document.head.querySelector('meta[name="google"][content="notranslate"]')
     if (pathname.startsWith('/admin')) { if (!noTranslate) document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'google', content: 'notranslate' })) } else noTranslate?.remove()

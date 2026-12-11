@@ -71,6 +71,37 @@ export function safeImageUrl(url: string): string | null {
   if (/^\/(?!\/)[\w./-]*$/.test(u)) return u
   try { const p = new URL(u); return p.protocol === 'https:' && IMAGE_HOSTS.includes(p.hostname) ? p.toString() : null } catch { return null }
 }
+export interface InlinePhoto { imageUrl: string; imageAlt: string; imageCredit?: string }
+/**
+ * Puts stock photos inside an article body, so a long article is not one wall of text under a single cover photo.
+ * Each photo goes after the first paragraph that follows a "##" heading, spread evenly over the article, never under the opening heading.
+ * An article whose writer already placed pictures is left exactly as written.
+ */
+export function addInlinePhotos(body: string, photos: InlinePhoto[]): string {
+  const usable = photos.filter((p) => safeImageUrl(p.imageUrl))
+  if (!usable.length || /!\[[^\]]*\]\(/.test(body)) return body
+  const blocks = body.split(/\n{2,}/)
+  const isText = (b: string | undefined): b is string => Boolean(b) && !/^(#|[-*]\s|\d+\.\s|@|!\[|>)/.test(b!.trim())
+  const slots: number[] = []
+  let seenHeading = false
+  blocks.forEach((b, i) => {
+    if (!/^##\s/.test(b.trim())) return
+    if (!seenHeading) { seenHeading = true; return } // the first section is the opening: no picture right under it
+    if (isText(blocks[i + 1])) slots.push(i + 1)
+  })
+  if (!slots.length) return body
+  const chosen = new Set(usable.map((_, j) => slots[Math.floor(((j + 0.5) * slots.length) / usable.length)]))
+  const clean = (t: string) => t.replace(/[[\]()\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+  let next = 0
+  return blocks.map((b, i) => {
+    if (!chosen.has(i)) return b
+    const p = usable[next++]
+    // The photographer's name comes from another site: no link, no emphasis marks, nothing that is more than plain words.
+    const who = p.imageCredit ? clean(p.imageCredit.replace(/(?:https?:\/\/|www\.)\S+/gi, '').replace(/[*_`~<>]/g, '')) : ''
+    const credit = who ? `\n\n*${who}*` : ''
+    return `${b}\n\n![${clean(p.imageAlt)}](${p.imageUrl})${credit}`
+  }).join('\n\n')
+}
 function safeLinkUrl(url: string): string | null {
   const u = url.trim()
   if (/^\/(?!\/)[^\s"<>]*$/.test(u)) return u

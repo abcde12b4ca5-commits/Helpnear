@@ -32,7 +32,7 @@
     <meta name="twitter:title" content="%BRAND_NAME% | Find work. Find help. Next door." />
     <meta name="twitter:description" content="Clients post a job in a minute and workers who cover that city send a price. Free to use, across the U.S." />
     <meta name="twitter:image" content="%SITE_URL%/img/og-logo.png" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"%BRAND_NAME%","url":"%SITE_URL%/","description":"Free marketplace that connects people who need home and yard help with local workers across the United States. No platform fee on jobs; clients pay the worker directly.","areaServed":{"@type":"Country","name":"United States"},"knowsAbout":["house cleaning","handyman services","pressure washing","painting","lawn care","furniture assembly","TV mounting"]},{"@type":"WebSite","name":"%BRAND_NAME%","url":"%SITE_URL%/"}]}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"%BRAND_NAME%","url":"%SITE_URL%/","description":"Free marketplace that connects people who need home and yard help with local workers across the United States. No platform fee on jobs; clients pay the worker directly.","disambiguatingDescription":"%BRAND_NAME% here is the home and yard services marketplace at %SITE_URL%, for hiring local workers in the United States.","areaServed":{"@type":"Country","name":"United States"},"knowsAbout":["house cleaning","handyman services","pressure washing","painting","lawn care","furniture assembly","TV mounting"]},{"@type":"WebSite","name":"%BRAND_NAME%","url":"%SITE_URL%/"}]}</script>
     <meta name="color-scheme" content="light dark" />
     <script>try{var t=localStorage.getItem('hn-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){}</script>
     <noscript><style>.hn-shell{visibility:visible}</style></noscript>
@@ -44,7 +44,7 @@
           <a href="/" class="hn-logo" aria-label="%BRAND_NAME% home"><i aria-hidden="true"><img src="%LOGO_DATA%" alt="" width="40" height="40" decoding="async"></i>%BRAND_HEAD%<em>%BRAND_TAIL%</em></a>
           <div class="hidden items-center gap-5 md:flex">
             <a href="/services/" class="hn-link">Services</a>
-            <a href="/how-it-works" class="hn-link">How it works</a>
+            <a href="/how-it-works/" class="hn-link">How it works</a>
             <a href="/login" class="hn-link">Sign in</a>
             <a href="/signup" class="hn-btn hn-y">Get started</a>
           </div>
@@ -64,11 +64,12 @@
           </div>
         </div></header>
         <ul class="hn-w hn-feat" aria-label="Why %BRAND_NAME%"><li><b>Free home service requests</b><span>Free to use for clients and workers.</span></li><li><b>Quotes from local workers</b><span>Workers who cover your city send you a price.</span></li><li><b>No platform fee</b><span>$0 platform fee on jobs. Pay the worker directly.</span></li><li><b>Find home service jobs near you</b><span>Pick your trades and areas, then send your price.</span></li><li><b>Reviews after every job</b><span>Clients and workers both leave a review.</span></li><li><b>Available in all 50 states</b><span>Handyman, cleaning, painting, lawn care and more.</span></li></ul>
-      <nav class="hn-w hn-svcnav" aria-label="Services"><p><a href="/services/">Browse all home services</a>: <a href="/services/handyman/">Handyman</a> · <a href="/services/lawn-care/">Lawn care</a> · <a href="/services/pressure-washing/">Pressure washing</a> · <a href="/services/furniture-assembly/">Assembly and mounting</a> · <a href="/services/house-cleaning/">House cleaning</a> · <a href="/services/painting/">Painting</a></p></nav>
+      %HOME_SECTIONS%
       </main>
       <footer class="hn-foot hn-shell"><div class="hn-w">
         <p class="font-display text-xl font-extrabold text-tx">%BRAND_NAME%</p>
         <p>%BRAND_NAME% is a platform that connects people. We are not a contractor or an employer. Licenses and insurance shown by workers are self-reported and not verified. Electrical, plumbing and HVAC aren’t offered because they require a license.</p>
+        <p><a href="/services/">Services</a> · <a href="/locations/">Cities</a> · <a href="/how-it-works/">How it works</a> · <a href="/pricing/">Pricing</a> · <a href="/blog">Blog</a></p>
         <p><a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a></p>
       </div></footer>
     </div></div>

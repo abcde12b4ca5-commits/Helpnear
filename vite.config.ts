@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { homeSections } from './scripts/home-static.mjs'
 
 // Replaces %BRAND_NAME% in index.html with the name from src/config/brand.json
 function brandHtml(): Plugin {
@@ -12,7 +13,7 @@ function brandHtml(): Plugin {
   // Short fingerprint of public/install.js and install.css: when either changes the address changes, so they can be cached for a year.
   const installVer = createHash('sha1').update(readFileSync(new URL('./public/install.js', import.meta.url))).update(readFileSync(new URL('./public/install.css', import.meta.url))).digest('hex').slice(0, 10)
   const site = (process.env.SITE_URL || 'https://helpnear.pages.dev').replace(/\/$/, '')
-  return { name: 'brand-html', transformIndexHtml: (html) => html.replaceAll('%BRAND_NAME%', name).replaceAll('%BRAND_HEAD%', name.length > 4 && name.startsWith('Help') ? name.slice(0, 4) : name).replaceAll('%BRAND_TAIL%', name.length > 4 && name.startsWith('Help') ? name.slice(4) : '').replaceAll('%BRAND_TAGLINE%', tagline).replaceAll('%SITE_URL%', site).replaceAll('%LOGO_DATA%', logo).replaceAll('%INSTALL_VER%', installVer) }
+  return { name: 'brand-html', transformIndexHtml: (html) => html.replaceAll('%HOME_SECTIONS%', homeSections()).replaceAll('%BRAND_NAME%', name).replaceAll('%BRAND_HEAD%', name.length > 4 && name.startsWith('Help') ? name.slice(0, 4) : name).replaceAll('%BRAND_TAIL%', name.length > 4 && name.startsWith('Help') ? name.slice(4) : '').replaceAll('%BRAND_TAGLINE%', tagline).replaceAll('%SITE_URL%', site).replaceAll('%LOGO_DATA%', logo).replaceAll('%INSTALL_VER%', installVer) }
 }
 
 // Inlines the (small) built stylesheet into index.html so CSS no longer blocks the first paint.

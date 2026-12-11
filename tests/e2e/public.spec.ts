@@ -27,7 +27,7 @@ test.describe('public pages', () => {
   test('How it works page loads from the menu', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'How it works' }).click()
-    await expect(page).toHaveURL(/\/how-it-works$/)
+    await expect(page).toHaveURL(/\/how-it-works\/?$/)
     await expect(page.getByRole('heading', { level: 1 })).toContainText('How Helpnear works')
   })
 
@@ -181,7 +181,7 @@ test.describe('SEO files', () => {
 test.describe('quota protection: public visitors cost no Firestore reads', () => {
   // In the test build Firestore is the emulator on :8080; in production it is firestore.googleapis.com.
   const FIRESTORE = /localhost:8080|firestore\.googleapis\.com/
-  for (const path of ['/', '/how-it-works', '/services/', '/services/handyman/', '/legal/guidelines']) {
+  for (const path of ['/', '/how-it-works', '/pricing/', '/services/', '/services/handyman/', '/legal/guidelines']) {
     test(`${path} makes no Firestore request for a signed-out visitor`, async ({ page }) => {
       const hits: string[] = []
       page.on('request', (r) => { if (FIRESTORE.test(r.url())) hits.push(r.url()) })
@@ -214,7 +214,7 @@ test.describe('quota protection: public visitors cost no Firestore reads', () =>
 
 test.describe('The real Content-Security-Policy (from the build) would not block anything the public pages need', () => {
   const csp = () => /Content-Security-Policy(?:-Report-Only)?: (.*)/.exec(readFileSync('dist/_headers', 'utf8'))![1]
-  for (const path of ['/', '/how-it-works', '/login', '/signup', '/services/handyman/', '/legal/terms']) {
+  for (const path of ['/', '/how-it-works', '/pricing/', '/login', '/signup', '/services/handyman/', '/legal/terms']) {
     test(`${path}: no violations`, async ({ page }) => {
       await page.route('**/*', async (route) => {
         if (route.request().resourceType() !== 'document') return route.continue()
@@ -232,4 +232,22 @@ test.describe('The real Content-Security-Policy (from the build) would not block
       expect(v).toEqual([])
     })
   }
+})
+
+test.describe('what search engines and AI assistants read', () => {
+  test('the pricing page answers "is it free" in plain text, with real questions', async ({ page }) => {
+    await page.goto('/pricing/')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('free')
+    for (const q of ['Is Helpnear free for clients?', 'Does Helpnear charge workers a fee?', 'Does Helpnear take a commission?']) await expect(page.getByRole('heading', { name: q })).toBeVisible()
+    expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toMatch(/\/pricing\/$/)
+  })
+  test('the sitemap lists the pricing page and carries no made-up dates', async ({ request }) => {
+    const xml = await (await request.get('/sitemap.xml')).text()
+    expect(xml).toMatch(/<loc>[^<]*\/pricing\/<\/loc>/)
+    expect(xml).not.toContain('<lastmod>')
+  })
+  test('the menu of a static page links how-it-works with the address that serves it', async ({ page }) => {
+    await page.goto('/pricing/')
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/how-it-works/')
+  })
 })
