@@ -442,3 +442,26 @@ button.ax-kpi:hover { border-color: var(--bd); }
 .hn-map:not(.hn-labels) .hn-area-tip:not(.hn-sel) { display: none; }
 .hn-areadot { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .hn-pin span { animation: none; } }
+
+/* progress widths without inline style (CSP) */
+.hn-w-0 { width: 0%; }
+.hn-w-5 { width: 5%; }
+.hn-w-10 { width: 10%; }
+.hn-w-15 { width: 15%; }
+.hn-w-20 { width: 20%; }
+.hn-w-25 { width: 25%; }
+.hn-w-30 { width: 30%; }
+.hn-w-35 { width: 35%; }
+.hn-w-40 { width: 40%; }
+.hn-w-45 { width: 45%; }
+.hn-w-50 { width: 50%; }
+.hn-w-55 { width: 55%; }
+.hn-w-60 { width: 60%; }
+.hn-w-65 { width: 65%; }
+.hn-w-70 { width: 70%; }
+.hn-w-75 { width: 75%; }
+.hn-w-80 { width: 80%; }
+.hn-w-85 { width: 85%; }
+.hn-w-90 { width: 90%; }
+.hn-w-95 { width: 95%; }
+.hn-w-100 { width: 100%; }

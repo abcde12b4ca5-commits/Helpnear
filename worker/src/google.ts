@@ -40,7 +40,8 @@ const SCOPES = 'https://www.googleapis.com/auth/cloud-platform https://www.googl
 let tokenCache: { token: string; exp: number } | null = null
 
 export function parseServiceAccount(env: Env): ServiceAccount {
-  const sa = JSON.parse(env.FIREBASE_SA_JSON) as ServiceAccount
+  let sa: ServiceAccount
+  try { sa = JSON.parse(env.FIREBASE_SA_JSON) as ServiceAccount } catch { throw new Error('FIREBASE_SA_JSON is not valid JSON') }
   if (!sa.client_email || !sa.private_key) throw new Error('FIREBASE_SA_JSON is missing client_email or private_key')
   return sa
 }

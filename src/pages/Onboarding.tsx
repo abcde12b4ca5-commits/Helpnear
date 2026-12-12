@@ -26,8 +26,9 @@ export default function Onboarding() {
   const [radius, setRadius] = useState<number>(worker?.radiusMiles ?? 25)
   const [workCities, setWorkCities] = useState<Place[]>([])
   useEffect(() => {
-    if (worker?.workMode !== 'cities' || !worker.cities?.length) return
-    loadCities().then((all) => setWorkCities(worker.cities!.map((k) => all.find((p) => placeKey(p) === k)).filter((p): p is Place => Boolean(p)))).catch(() => undefined)
+    const keys = worker?.cities
+    if (worker?.workMode !== 'cities' || !keys?.length) return
+    loadCities().then((all) => setWorkCities(keys.map((k) => all.find((p) => placeKey(p) === k)).filter((p): p is Place => Boolean(p)))).catch(() => undefined)
   }, [worker])
   const [workAreas, setWorkAreas] = useState<string[]>(worker?.areas ?? []) // 'TX|Austin|Hyde Park'; a city with none here = the whole city
   const areaMap = useAreaMap(mode === 'cities' && workCities.length > 0)
@@ -78,9 +79,9 @@ export default function Onboarding() {
     const matchKeys = matchKeysFor(chosen, cells)
     if (matchKeys.length > MAX_MATCH_KEYS) { setError('That is too much area for this many services. Pick a smaller radius or fewer services.'); return }
     if (!chosen.every((c) => confirmed.includes(c))) { setError('Please confirm the allowed services for every category you selected.'); return }
-    setBusy(true); setError(null)
     const cleanName = name.trim()
     if (!cleanName) { setError('Please enter your name.'); return }
+    setBusy(true); setError(null)
     const base = { displayName: cleanName, bio: bio.trim(), categories: chosen, baseZip: home.zip, city: home.city, state: home.state, lat: home.lat, lng: home.lng, radiusMiles: mode === 'radius' ? radius : 25, workMode: mode, cities: mode === 'cities' ? workCities.map(placeKey) : [], areas: mode === 'cities' ? workAreas.filter((k) => workCities.some((c) => k.startsWith(`${placeKey(c)}|`))) : [], matchKeys, confirmedCategories: confirmed.filter((c) => chosen.includes(c)), licenseNote: license.trim(), insuranceNote: insurance.trim() }
     try {
       if (worker) await updateDoc(doc(db, `workers/${user.uid}`), base)

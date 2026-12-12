@@ -69,10 +69,10 @@ export function readOwnReturn(hash: string, now: number = Date.now()): OwnReturn
     saved = raw ? JSON.parse(raw) : null
   } catch { /* unreadable: treated as no saved request */ }
   const p = new URLSearchParams(hash.replace(/^#/, ''))
-  const validSaved = !!saved && typeof saved.state === 'string' && typeof saved.t === 'number' && validIntent(saved.intent) && now - saved.t <= OWN_TTL_MS
-  const debug: OwnDebug = { savedRequest: validSaved, hasHash: hash.length > 1, stateMatches: validSaved && p.get('state') === saved!.state, hasToken: !!p.get('access_token'), googleError: p.get('error') }
-  if (!validSaved) return { ok: false, debug, message: 'The sign-in took too long or was started somewhere else. Please try again.' }
-  const intent = saved!.intent as GoogleIntent
+  const own = saved && typeof saved.state === 'string' && typeof saved.t === 'number' && validIntent(saved.intent) && now - saved.t <= OWN_TTL_MS ? { state: saved.state, intent: saved.intent } : null
+  const debug: OwnDebug = { savedRequest: own !== null, hasHash: hash.length > 1, stateMatches: own !== null && p.get('state') === own.state, hasToken: !!p.get('access_token'), googleError: p.get('error') }
+  if (!own) return { ok: false, debug, message: 'The sign-in took too long or was started somewhere else. Please try again.' }
+  const intent: GoogleIntent = own.intent
   if (!debug.stateMatches) return { ok: false, intent, debug, message: 'Google sign-in could not be verified. Please try again.' }
   if (debug.googleError) return { ok: false, intent, debug, message: debug.googleError === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in did not complete. Please try again.' }
   if (!debug.hasToken) return { ok: false, intent, debug, message: 'Google did not return a sign-in. Please try again.' }

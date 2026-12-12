@@ -37,7 +37,7 @@ export default function Notifications() {
       <ErrorBox message={error} />
       {status === 'ask' && (
         <p className="text-sm">
-          <button className={btnGhost} onClick={async () => { try { const r = await enablePush(user!.uid); setStatus(r === 'enabled' ? 'on' : 'blocked'); setPushMsg(r === 'enabled' ? '' : 'Permission was not granted.') } catch (e) { setError(friendlyError(e)) } }}>Turn on phone alerts</button>
+          <button className={btnGhost} onClick={async () => { if (!user) return; try { const r = await enablePush(user.uid); setStatus(r === 'enabled' ? 'on' : 'blocked'); setPushMsg(r === 'enabled' ? '' : 'Permission was not granted.') } catch (e) { setError(friendlyError(e)) } }}>Turn on phone alerts</button>
           {pushMsg && <span className="ml-2" role="status">{pushMsg}</span>}
         </p>
       )}

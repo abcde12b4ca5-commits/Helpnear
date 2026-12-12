@@ -25,9 +25,11 @@ export default function Moderation() {
   }
   useEffect(load, [])
 
+  /** The signed-in admin's id; throws a readable error (shown by run) instead of crashing if the session is gone. */
+  const adminId = (): string => { if (!user) throw new Error('Please sign in again.'); return user.uid }
   const run = async (fn: () => Promise<void>) => { try { setErr(null); await fn(); load() } catch (e) { setErr(friendlyError(e)) } }
-  const setReport = (r: Report, status: string) => run(() => adminWrite(user!.uid, `report-${status}`, `reports/${r.id}`, (b) => b.update(doc(db, `reports/${r.id}`), { status })))
-  const setRequest = (id: string, status: string) => run(() => adminWrite(user!.uid, `request-${status}`, `requests/${id}`, (b) => b.update(doc(db, `requests/${id}`), { status })))
+  const setReport = (r: Report, status: string) => run(() => adminWrite(adminId(), `report-${status}`, `reports/${r.id}`, (b) => b.update(doc(db, `reports/${r.id}`), { status })))
+  const setRequest = (id: string, status: string) => run(() => adminWrite(adminId(), `request-${status}`, `requests/${id}`, (b) => b.update(doc(db, `requests/${id}`), { status })))
 
   /** An upheld report: apply the warning, freeze, ban ladder to the owner of the request, or to the reported worker. */
   const escalateReport = (r: Report) => run(async () => {
@@ -37,8 +39,8 @@ export default function Moderation() {
       if (!snap.exists()) throw new Error('هذا الطلب لم يعد موجودًا.')
       userId = (snap.data() as RequestDoc).clientId; role = 'client'
     }
-    setMsg(await escalate(user!.uid, userId, role, `بلاغ: ${r.reason}`.slice(0, 200)))
-    await adminWrite(user!.uid, 'report-resolved', `reports/${r.id}`, (b) => b.update(doc(db, `reports/${r.id}`), { status: 'resolved' }))
+    setMsg(await escalate(adminId(), userId, role, `بلاغ: ${r.reason}`.slice(0, 200)))
+    await adminWrite(adminId(), 'report-resolved', `reports/${r.id}`, (b) => b.update(doc(db, `reports/${r.id}`), { status: 'resolved' }))
   })
 
   if (!reports) return <Spinner label="جارٍ التحميل..." />
@@ -56,7 +58,7 @@ export default function Moderation() {
               <p className="text-tx">{r.reason}</p>
               <div className="flex flex-wrap gap-2">
                 {r.targetType === 'request' && <button className={btnGhost} onClick={() => setRequest(r.targetId, 'removed').then(() => setReport(r, 'resolved'))}>حذف الطلب وإغلاق البلاغ</button>}
-                {r.targetType === 'worker' && <button className={btnGhost} onClick={() => run(() => setUserSuspended(user!.uid, r.targetId, 'worker', true)).then(() => setReport(r, 'resolved'))}>إيقاف العامل وإغلاق البلاغ</button>}
+                {r.targetType === 'worker' && <button className={btnGhost} onClick={() => run(() => setUserSuspended(adminId(), r.targetId, 'worker', true)).then(() => setReport(r, 'resolved'))}>إيقاف العامل وإغلاق البلاغ</button>}
                 {(r.targetType === 'request' || r.targetType === 'worker') && <button className={btnGhost} onClick={() => escalateReport(r)}>البلاغ صحيح: إنذار أو تجميد أو حظر المستخدم</button>}
                 <button className={btnGhost} onClick={() => setReport(r, 'resolved')}>تم الحل</button>
                 <button className={btnGhost} onClick={() => setReport(r, 'dismissed')}>رفض البلاغ</button>

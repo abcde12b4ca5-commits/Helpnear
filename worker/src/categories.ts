@@ -35,13 +35,16 @@ async function readAll(env: Env): Promise<string | null> {
   })))
 }
 
+const upstreamError = (cors: Record<string, string>): Response => new Response(JSON.stringify({ error: 'upstream error' }), { status: 502, headers: { 'content-type': 'application/json', ...cors } })
+
 export async function handleCategories(env: Env, cors: Record<string, string>): Promise<Response> {
   const now = Date.now()
   if (!memo || now - memo.at >= TTL_MS) {
     const body = await readAll(env).catch(() => null)
     if (body) memo = { at: now, body }
-    else if (!memo) return new Response(JSON.stringify({ error: 'upstream error' }), { status: 502, headers: { 'content-type': 'application/json', ...cors } })
+    else if (!memo) return upstreamError(cors)
     // else: Firestore is busy or its daily allowance is used up: keep serving the last list instead of failing
   }
-  return new Response(memo!.body, { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...cors } })
+  if (!memo) return upstreamError(cors)
+  return new Response(memo.body, { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...cors } })
 }

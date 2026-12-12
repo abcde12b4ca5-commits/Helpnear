@@ -12,6 +12,7 @@ import { claimLabel } from '../lib/labels'
 import { friendlyError } from '../lib/errors'
 import RequestCard, { formatWhen } from '../components/RequestCard'
 import { CancelForm, DisputeForm, StatsGrid, StrikeNotice } from '../components/ClaimBits'
+import UsageMeter from '../components/UsageMeter'
 import { Empty, ErrorBox, Spinner, btn, btnGhost } from '../components/ui'
 import type { ClaimDoc, RequestDoc } from '../lib/types'
 
@@ -113,6 +114,7 @@ export default function MyRequests() {
         <button className={btnGhost} onClick={() => { void load(null, true); reloadStats() }}>Refresh</button><Link to="/post" className={btn}>New request</Link>
       </PageHeader>
       <InviteCard />
+      <UsageMeter side="client" stats={stats} />
       <StatsGrid items={[
         ['Requests posted', stats?.requests ?? dots], ['Work in progress', stats ? stats.active + stats.waitingConfirmation : dots],
         ['Services completed', stats?.completed ?? dots], ['Total confirmed', stats ? formatCents(stats.totalCents) : dots],

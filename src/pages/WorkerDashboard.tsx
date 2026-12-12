@@ -10,6 +10,7 @@ import { friendlyError } from '../lib/errors'
 import ReportButton from '../components/ReportButton'
 import WorkerSummary from '../components/WorkerSummary'
 import { CancelForm, DisputeForm, StatsGrid, StrikeNotice } from '../components/ClaimBits'
+import UsageMeter from '../components/UsageMeter'
 import { Empty, ErrorBox, Field, Pill, Spinner, btn, btnGhost, card, input } from '../components/ui'
 import { firstContactProblem } from '../lib/contactGuard'
 import { formatWhen } from '../components/RequestCard'
@@ -141,6 +142,7 @@ export default function WorkerDashboard() {
       <InviteCard />
       {user && worker && <WorkerSummary uid={user.uid} worker={worker} names={names} compact />}
       <p className="rounded-xl border border-ln p-3 text-sm" role="note"><strong>Better reviews, more jobs.</strong> Clients see the best-rated workers first, so great work gets you chosen more often.</p>
+      <UsageMeter side="worker" stats={stats} />
       <StatsGrid items={[
         ['In progress', stats?.active ?? dots], ['Waiting for client', stats?.waitingConfirmation ?? dots],
         ['Completed jobs', stats?.completed ?? dots], ['Total earned', stats ? formatCents(stats.totalCents) : dots],

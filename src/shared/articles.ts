@@ -81,7 +81,7 @@ export function addInlinePhotos(body: string, photos: InlinePhoto[]): string {
   const usable = photos.filter((p) => safeImageUrl(p.imageUrl))
   if (!usable.length || /!\[[^\]]*\]\(/.test(body)) return body
   const blocks = body.split(/\n{2,}/)
-  const isText = (b: string | undefined): b is string => Boolean(b) && !/^(#|[-*]\s|\d+\.\s|@|!\[|>)/.test(b!.trim())
+  const isText = (b: string | undefined): b is string => typeof b === 'string' && b !== '' && !/^(#|[-*]\s|\d+\.\s|@|!\[|>)/.test(b.trim())
   const slots: number[] = []
   let seenHeading = false
   blocks.forEach((b, i) => {

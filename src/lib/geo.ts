@@ -57,7 +57,7 @@ export function cellsCovering(lat: number, lng: number, radiusMiles: number): st
     const b = geohashBounds(h)
     const nLat = Math.min(b.maxLat, Math.max(b.minLat, lat)), nLng = Math.min(b.maxLng, Math.max(b.minLng, lng))
     return haversineMiles(lat, lng, nLat, nLng) <= radiusMiles
-  }).sort()
+  }).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 export const matchKeysFor = (categories: string[], cells: string[]): string[] => categories.flatMap((c) => cells.map((cell) => `${c}|${cell}`))

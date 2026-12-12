@@ -351,7 +351,7 @@ export async function getWorkerClaims(workerId: string, status: ClaimStatus | nu
   return { items: snap.docs.map(toClaim), cursor: snap.docs[snap.docs.length - 1] ?? after, done: snap.size < PAGE_SIZE }
 }
 
-export interface Stats { active: number; waitingConfirmation: number; completed: number; totalCents: number; requests?: number }
+export interface Stats { active: number; waitingConfirmation: number; completed: number; totalCents: number; requests?: number; openCents: number }
 
 /** Counts and sums are computed by Firestore aggregation queries (about 1 read per 1000 matching docs), so they cannot be forged.
  *  Each figure is read on its own: if an aggregation fails (for example an index is still building), that figure falls back to a plain query
@@ -371,8 +371,12 @@ async function claimStats(field: 'workerId' | 'clientId', uid: string): Promise<
       return { n: snap.size, total: snap.docs.reduce((acc, d) => acc + (Number(d.data().finalCents) || 0), 0) }
     }
   }
-  const [active, waiting, done] = await Promise.all([countOf('accepted'), countOf('done'), confirmed()])
-  return { active, waitingConfirmation: waiting, completed: done.n, totalCents: done.total }
+  // Price of the jobs still open (in progress + waiting for the client): a plain small query on the existing index, so no new index is needed.
+  const openSum = async (status: ClaimStatus): Promise<number> => {
+    try { return (await getDocs(query(q(status), limit(200)))).docs.reduce((acc, d) => acc + (Number(d.data().quotedCents) || 0), 0) } catch (e) { console.warn('open price failed', status, e); return 0 }
+  }
+  const [active, waiting, done, openA, openD] = await Promise.all([countOf('accepted'), countOf('done'), confirmed(), openSum('accepted'), openSum('done')])
+  return { active, waitingConfirmation: waiting, completed: done.n, totalCents: done.total, openCents: openA + openD }
 }
 
 export const getWorkerStats = (uid: string) => claimStats('workerId', uid)
