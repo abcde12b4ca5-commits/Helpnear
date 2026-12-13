@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   fbAuth: { currentUser: null as null | { reload: () => Promise<void>; getIdToken: (f?: boolean) => Promise<string> } },
   ensureAppCheck: vi.fn(), docs: {} as Record<string, { exists: boolean; data?: unknown } | Error>, setDoc: vi.fn(), getDocCalls: [] as string[],
   createUser: vi.fn(), signInEmail: vi.fn(), signInPopup: vi.fn(), signInCredential: vi.fn(), sendVerification: vi.fn(), fbSignOut: vi.fn(), isNewUser: false,
-  getAppConfig: vi.fn(), getLegal: vi.fn(), notifyAdmin: vi.fn(), upgrade: vi.fn(), own: false, readOwnReturn: vi.fn(), startOwnGoogleFlow: vi.fn(), claimReferral: vi.fn(), navigate: vi.fn(),
+  getAppConfig: vi.fn(), getLegal: vi.fn(), notifyAdmin: vi.fn(), upgrade: vi.fn(), own: false, readOwnReturn: vi.fn(), assertAudience: vi.fn(), startOwnGoogleFlow: vi.fn(), claimReferral: vi.fn(), navigate: vi.fn(),
   api: null as null | Record<string, (...a: unknown[]) => Promise<unknown>> & { user: unknown; profile: unknown; worker: unknown; loading: boolean; verified: boolean; isAdmin: boolean },
 }))
 vi.mock('firebase/auth', () => ({
@@ -31,7 +31,7 @@ vi.mock('../../src/lib/catalog', () => ({ getAppConfig: () => h.getAppConfig(), 
 vi.mock('../../src/lib/push', () => ({ notifyAdmin: (...a: unknown[]) => h.notifyAdmin(...a) }))
 vi.mock('../../src/lib/categoryAliases', () => ({ upgradeWorkerCategories: (...a: unknown[]) => h.upgrade(...a) }))
 vi.mock('../../src/lib/referrals', () => ({ claimReferral: (...a: unknown[]) => h.claimReferral(...a) }))
-vi.mock('../../src/lib/googleFlow', async (orig) => ({ ...(await orig<typeof import('../../src/lib/googleFlow')>()), ownFlowWanted: () => h.own, readOwnReturn: (...a: unknown[]) => h.readOwnReturn(...a), startOwnGoogleFlow: (...a: unknown[]) => h.startOwnGoogleFlow(...a) }))
+vi.mock('../../src/lib/googleFlow', async (orig) => ({ ...(await orig<typeof import('../../src/lib/googleFlow')>()), ownFlowWanted: () => h.own, readOwnReturn: (...a: unknown[]) => h.readOwnReturn(...a), assertTokenIsForThisSite: (...a: unknown[]) => h.assertAudience(...a), startOwnGoogleFlow: (...a: unknown[]) => h.startOwnGoogleFlow(...a) }))
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig<typeof import('react-router-dom')>()), useNavigate: () => h.navigate }))
 
 import { AuthProvider, useAuth } from '../../src/lib/auth'
@@ -216,11 +216,16 @@ describe('Google sign-in (existing accounts only)', () => {
 })
 
 describe('coming back from Google (phones)', () => {
-  beforeEach(async () => { await mount(); await signInAs(null) })
+  beforeEach(async () => { await mount(); await signInAs(null); h.assertAudience.mockReset(); h.assertAudience.mockResolvedValue(undefined) })
   const ok = (intent: unknown) => ({ ok: true, accessToken: 'tok', intent, debug: {} })
   it('a bad answer stops with a technical report and signs nobody in', async () => {
     h.readOwnReturn.mockReturnValue({ ok: false, message: 'expired', debug: { savedRequest: false } }); const steps: string[] = []
     await expect(call('finishOwnGoogleReturn', '#x', (s: string) => steps.push(s))).rejects.toBeInstanceOf(OwnReturnError); expect(h.signInCredential).not.toHaveBeenCalled(); expect(steps).toHaveLength(1)
+  })
+  it('a token that was not issued to this site signs nobody in (token taken from another site)', async () => {
+    h.readOwnReturn.mockReturnValue(ok({ mode: 'signin' })); h.assertAudience.mockRejectedValue(new Error('Google sign-in could not be verified. Please try again.'))
+    await expect(call('finishOwnGoogleReturn', '#x', () => undefined)).rejects.toBeInstanceOf(OwnReturnError)
+    expect(h.assertAudience).toHaveBeenCalledWith('tok'); expect(h.signInCredential).not.toHaveBeenCalled(); expect(h.navigate).not.toHaveBeenCalled()
   })
   it('a sign-in goes home, reporting each step', async () => {
     h.readOwnReturn.mockReturnValue(ok({ mode: 'signin' })); h.signInCredential.mockResolvedValue({ user: fbUser() }); h.docs['users/u1'] = { exists: true, data: profile() }; const steps: string[] = []

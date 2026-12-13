@@ -1,7 +1,7 @@
 // Serves Firebase's sign-in helper pages (/__/auth/* and /__/firebase/*) from the site's own address.
 // Why: on phones, Google sign-in works reliably only when the helper page has the same address as the site (browsers block it otherwise).
 // It does nothing until the Cloudflare variable VITE_FIREBASE_AUTH_DOMAIN is set to the site's own domain (see docs/google-signin-mobile.md).
-const DEFAULT_PROJECT = 'helpnear-48ff5' // the same fallback functions/_lib/blog.ts uses
+import { DEFAULT_PROJECT } from './project'
 
 export async function proxyToFirebase({ request, env }: { request: Request; env: Record<string, unknown> }): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'POST' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 })

@@ -3,7 +3,7 @@
 import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields } from './google'
 import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, deriveMeta, fallbackKeyword, findSimilar, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
 
-export const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const DAY = 86_400_000
 type Cors = Record<string, string>
 const json = (body: unknown, status: number, cors: Cors) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...cors } })
@@ -23,9 +23,9 @@ const encFields = (o: Record<string, V>) => Object.fromEntries(Object.entries(o)
 const fsStrings = (f: FsFields | undefined, key: string): string[] => ((f?.[key] as { arrayValue?: { values?: { stringValue?: string }[] } } | undefined)?.arrayValue?.values ?? []).map((x) => x.stringValue ?? '').filter(Boolean)
 const idOf = (name: string) => name.slice(name.lastIndexOf('/') + 1)
 
-export type ArticleMode = 'off' | 'draft' | 'checked' | 'publish'
+type ArticleMode = 'off' | 'draft' | 'checked' | 'publish'
 /** perDay articles every everyDays days (1 to 5 per day, or 1 to 5 per 2, 3, 7 days...). perTitle is the default number of articles written for one title of the queue. */
-export interface ArticleSettings { mode: ArticleMode; everyDays: number; perDay: number; perTitle: number; topics: string[]; headProgress: number; headFailures: number; lastRunAt: number; lastError: string }
+interface ArticleSettings { mode: ArticleMode; everyDays: number; perDay: number; perTitle: number; topics: string[]; headProgress: number; headFailures: number; lastRunAt: number; lastError: string }
 const clampInt = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(n)))
 export function readSettings(f: FsFields | undefined): ArticleSettings {
   const mode = fsString(f, 'mode')
@@ -50,7 +50,7 @@ async function runAI(env: Env, system: string, user: string, maxTokens: number):
   return text
 }
 
-export interface Photo { imageUrl: string; imageAlt: string; imageCredit: string; imageCreditUrl: string }
+interface Photo { imageUrl: string; imageAlt: string; imageCredit: string; imageCreditUrl: string }
 /** Free stock photos from Pexels. Needs PEXELS_API_KEY; without it articles are created without an image and the admin adds one. */
 export async function searchPhotos(env: Env, query: string, perPage = 6): Promise<Photo[]> {
   if (!env.PEXELS_API_KEY) return []
@@ -63,9 +63,9 @@ export async function searchPhotos(env: Env, query: string, perPage = 6): Promis
   })
 }
 
-export interface Draft extends ArticleFields { imageQuery: string }
-export interface Spec { title: string; keyword: string; intent: string }
-export interface Context { services: ServiceLink[]; takenSlugs: string[]; otherTitles: string[] }
+interface Draft extends ArticleFields { imageQuery: string }
+interface Spec { title: string; keyword: string; intent: string }
+interface Context { services: ServiceLink[]; takenSlugs: string[]; otherTitles: string[] }
 /** One article from one idea: prompt, AI call (one retry if the answer is malformed), unique link, stock photo. */
 export async function composeArticle(env: Env, spec: Spec, ctx: Context): Promise<Draft> {
   const p = buildArticlePrompt({ ...spec, services: ctx.services, site: siteName(env) })
@@ -101,12 +101,12 @@ async function listDocs(env: Env, path: string, fields: string[]): Promise<{ id:
   const data = await res.json() as { documents?: { name: string; fields?: FsFields }[] }
   return (data.documents ?? []).map((d) => ({ id: idOf(d.name), fields: d.fields ?? {} }))
 }
-export async function loadContext(env: Env): Promise<Context & { raw: { id: string; fields: FsFields }[] }> {
+async function loadContext(env: Env): Promise<Context & { raw: { id: string; fields: FsFields }[] }> {
   const [arts, cats] = await Promise.all([listDocs(env, 'articles', ['title', 'slug']), listDocs(env, 'categories', ['name', 'enabled', 'riskLevel'])])
   const services = cats.filter((c) => (c.fields.enabled as { booleanValue?: boolean } | undefined)?.booleanValue === true && fsString(c.fields, 'riskLevel') === 'low').map((c) => ({ id: c.id, name: fsString(c.fields, 'name') }))
   return { services, takenSlugs: arts.map((a) => fsString(a.fields, 'slug')), otherTitles: arts.map((a) => fsString(a.fields, 'title')), raw: arts }
 }
-export async function saveDraft(env: Env, d: Draft, status: 'draft' | 'published', source: 'ai' | 'manual', now = Date.now()): Promise<string> {
+async function saveDraft(env: Env, d: Draft, status: 'draft' | 'published', source: 'ai' | 'manual', now = Date.now()): Promise<string> {
   const sa = parseServiceAccount(env)
   const doc: Record<string, V> = { title: d.title, slug: d.slug, keyword: d.keyword, seoTitle: d.seoTitle, description: d.description, excerpt: d.excerpt, body: d.body, imageUrl: d.imageUrl, imageAlt: d.imageAlt, imageCredit: d.imageCredit, imageCreditUrl: d.imageCreditUrl, videoUrl: d.videoUrl, category: d.category ?? '', status, source, wordCount: wordCount(d.body), createdAt: new Date(now), updatedAt: new Date(now) }
   if (status === 'published') doc.publishedAt = new Date(now)
@@ -121,7 +121,7 @@ async function patchDoc(env: Env, path: string, values: Record<string, V>): Prom
   if (!res.ok) throw new Error(`could not update ${path} (${res.status})`)
 }
 /** Tells the owner what the automatic run did: a bell notification for every admin (fixed ids, so a repeat never doubles it) and, when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set, a Telegram message. Never throws. */
-export async function notifyOwner(env: Env, kind: 'published' | 'draft' | 'failed', title: string, slug: string, detail: string, now = Date.now()): Promise<void> {
+async function notifyOwner(env: Env, kind: 'published' | 'draft' | 'failed', title: string, slug: string, detail: string, now = Date.now()): Promise<void> {
   try {
     const published = kind === 'published'
     const draft = kind === 'draft'
@@ -214,7 +214,7 @@ export async function handleImages(req: Request, env: Env, cors: Cors): Promise<
 }
 
 // ---------- the schedule ----------
-export interface JobResult { ran: boolean; reason?: string; id?: string; title?: string; published?: boolean }
+interface JobResult { ran: boolean; reason?: string; id?: string; title?: string; published?: boolean }
 async function fetchSettings(env: Env): Promise<ArticleSettings | null> {
   const res = await fsFetch(parseServiceAccount(env), `${docsUrl(env.FIREBASE_PROJECT_ID)}/articleSettings/main`)
   return res.ok ? readSettings(((await res.json()) as { fields?: FsFields }).fields) : null

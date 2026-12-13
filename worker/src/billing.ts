@@ -30,11 +30,11 @@ async function getDoc(sa: ServiceAccount, env: Env, path: string): Promise<Doc |
   return (await res.json()) as Doc
 }
 
-export function configFrom(f: FsFields | undefined): AppConfig {
+function configFrom(f: FsFields | undefined): AppConfig {
   return { feesEnabled: fsBool(f, 'feesEnabled'), freeJobsWorker: fsNum(f, 'freeJobsWorker', 10), freeJobsClient: fsNum(f, 'freeJobsClient', 10) } as AppConfig
 }
 
-export function billingFrom(f: FsFields | undefined): BillingDoc | null {
+function billingFrom(f: FsFields | undefined): BillingDoc | null {
   if (!f) return null
   return { wCount: fsNum(f, 'wCount'), wBought: fsNum(f, 'wBought'), wKey: fsString(f, 'wKey'), cCount: fsNum(f, 'cCount'), cBought: fsNum(f, 'cBought'), cKey: fsString(f, 'cKey') }
 }

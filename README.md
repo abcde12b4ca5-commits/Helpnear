@@ -15,5 +15,11 @@ US home-services marketplace. Vite + React + TS + Tailwind, Firebase Spark (Auth
 - Local emulators: `npm run emulators`, then `VITE_USE_EMULATORS=true npm run dev`
 - First admin: create `admins/{uid}` by hand in the Firebase console.
 
+## Checks
+`npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:worker`; `npm run test:rules` needs Java and the Firebase emulator. The same checks run in GitHub Actions (`.github/workflows/ci.yml`).
+
+## Monitoring
+`monitoring/` is a ready Docker Compose stack (Prometheus, Grafana, Loki, Alloy, Alertmanager). See `monitoring/README.md`.
+
 ## Docs
 `docs/decisions.md`, `docs/rules-explanation.md`, `docs/read-budget.md`, `docs/open-questions.md`, `docs/user-tasks.md`.

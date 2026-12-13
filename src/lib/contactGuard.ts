@@ -14,7 +14,7 @@ const WORD_DIGITS: Record<string, string> = {
 }
 
 /** Digits of every alphabet become 0-9, hidden characters disappear, case is ignored. */
-export function normalize(text: string): string {
+function normalize(text: string): string {
   return text
     .replace(ZERO_WIDTH, '')
     .replace(ARABIC_DIGITS, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -44,7 +44,7 @@ export function containsContact(raw: string): boolean {
   return EMAIL.test(t) || LINK.test(t) || HANDLE.test(t) || APPS.test(t) || PHRASES.test(t)
 }
 
-export const CONTACT_MESSAGE =
+const CONTACT_MESSAGE =
   'For everyone’s safety, phone numbers, emails, links and social handles are not allowed here. Describe the job and the place instead. Everything is arranged inside Helpnear.'
 
 /** Returns an error message for the first field that contains contact details, or null when all are clean. */

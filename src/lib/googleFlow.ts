@@ -32,7 +32,7 @@ export function takeError(): string | null {
 
 /** The public ID of the site's Google sign-in client (the "Web client" Firebase created). It is not a secret; VITE_GOOGLE_CLIENT_ID can override it. */
 export const GOOGLE_CLIENT_ID: string = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '511440304742-n3knaaam5rmq7ej8jupjq7ac6h4rltf2.apps.googleusercontent.com'
-export const OWN_RETURN_PATH = '/auth/google'
+const OWN_RETURN_PATH = '/auth/google'
 const OWN = 'hn-google-oauth'
 const OWN_TTL_MS = 15 * 60_000
 
@@ -54,9 +54,27 @@ export function startOwnGoogleFlow(intent: GoogleIntent): Promise<never> {
   return new Promise<never>(() => undefined)
 }
 
+const TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo'
+/**
+ * This flow returns an ACCESS token (implicit grant). Any website that offers "Sign in with Google" can obtain such a token for a visitor, and the state check
+ * above only proves the page was opened by this device, not that the token was issued to Helpnear. So before it is used, Google is asked who the token was
+ * issued for, and anything not issued to this site's own client is refused (otherwise a token taken from another site could sign a stranger in as its owner).
+ * Fails closed: if Google cannot be asked, nobody is signed in.
+ */
+export async function assertTokenIsForThisSite(accessToken: string, clientId: string = GOOGLE_CLIENT_ID, fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<void> {
+  const fail = () => new Error('Google sign-in could not be verified. Please try again.')
+  let info: { aud?: unknown } | null
+  try {
+    const res = await fetchImpl(`${TOKENINFO_URL}?access_token=${encodeURIComponent(accessToken)}`, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
+    if (!res.ok) throw fail()
+    info = (await res.json()) as { aud?: unknown } | null
+  } catch { throw fail() }
+  if (!info || info.aud !== clientId) throw fail()
+}
+
 /** What the return page found, so a failure can be pinned down from a screenshot. Never contains the token itself. */
 export type OwnDebug = { savedRequest: boolean; hasHash: boolean; stateMatches: boolean; hasToken: boolean; googleError: string | null }
-export type OwnReturn = { ok: true; accessToken: string; intent: GoogleIntent; debug: OwnDebug } | { ok: false; message: string; intent?: GoogleIntent; debug: OwnDebug }
+type OwnReturn = { ok: true; accessToken: string; intent: GoogleIntent; debug: OwnDebug } | { ok: false; message: string; intent?: GoogleIntent; debug: OwnDebug }
 export class OwnReturnError extends Error {
   constructor(message: string, readonly debug: OwnDebug) { super(message); this.name = 'OwnReturnError' }
 }

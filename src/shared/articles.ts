@@ -23,7 +23,7 @@ export const BLOG_CATEGORIES = [
   { id: 'hiring-tips', name: 'Hiring Tips', service: '' },
   { id: 'seasonal-maintenance', name: 'Seasonal Maintenance', service: '' },
 ] as const
-export type BlogCategoryId = (typeof BLOG_CATEGORIES)[number]['id']
+type BlogCategoryId = (typeof BLOG_CATEGORIES)[number]['id']
 export const categoryOf = (id: string | undefined) => BLOG_CATEGORIES.find((c) => c.id === id)
 /** Picks a category from the words of an article (used when the AI answer has none, and as a suggestion in the editor). Topic categories (cost, hiring) win over service categories. */
 export function guessCategory(text: string): BlogCategoryId {
@@ -66,12 +66,12 @@ export function youtubeId(url: string): string | null {
 }
 export const videoEmbed = (id: string): string => `<div class="hn-video"><iframe src="https://www.youtube-nocookie.com/embed/${id}" title="Video" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`
 const IMAGE_HOSTS = ['images.pexels.com']
-export function safeImageUrl(url: string): string | null {
+function safeImageUrl(url: string): string | null {
   const u = url.trim()
   if (/^\/(?!\/)[\w./-]*$/.test(u)) return u
   try { const p = new URL(u); return p.protocol === 'https:' && IMAGE_HOSTS.includes(p.hostname) ? p.toString() : null } catch { return null }
 }
-export interface InlinePhoto { imageUrl: string; imageAlt: string; imageCredit?: string }
+interface InlinePhoto { imageUrl: string; imageAlt: string; imageCredit?: string }
 /**
  * Puts stock photos inside an article body, so a long article is not one wall of text under a single cover photo.
  * Each photo goes after the first paragraph that follows a "##" heading, spread evenly over the article, never under the opening heading.
@@ -104,13 +104,13 @@ export function addInlinePhotos(body: string, photos: InlinePhoto[]): string {
 }
 function safeLinkUrl(url: string): string | null {
   const u = url.trim()
-  if (/^\/(?!\/)[^\s"<>]*$/.test(u)) return u
+  if (/^\/(?!\/)[^\s"<>\\]*$/.test(u)) return u // no backslash: browsers read "/\host" as "//host" (another site)
   try { const p = new URL(u); return p.protocol === 'https:' ? p.toString() : null } catch { return null }
 }
 /** Trailing punctuation that belongs to the sentence, not to the address: "see https://x.com/a." */
 const TRAIL = /[.,;:!?)\]]+$/
 function inline(raw: string): string {
-  let s = escapeHtml(raw)
+  let s = escapeHtml(raw.split('\u0000').join('')) // the marker below is private: text that contains it could point at tags parked for other text
   // Finished tags are parked here while the rest of the text is processed, so a link is never wrapped twice.
   const parked: string[] = []
   const park = (html: string): string => `\u0000${parked.push(html) - 1}\u0000`
@@ -135,9 +135,9 @@ function inline(raw: string): string {
 }
 const plainText = (raw: string): string => raw.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim()
 const HEADING = /^(#{1,4})\s+(.+)$/
-export interface Heading { level: 2 | 3 | 4; text: string; id: string }
+interface Heading { level: 2 | 3 | 4; text: string; id: string }
 /** Every heading of the article in order, with the anchor id the rendered page gives it (two headings with the same words get -2, -3...). */
-export function scanHeadings(md: string): Heading[] {
+function scanHeadings(md: string): Heading[] {
   const used = new Set<string>()
   const out: Heading[] = []
   for (const line of md.replace(/\r\n?/g, '\n').split('\n')) {
@@ -227,7 +227,7 @@ export interface ServiceLink { id: string; name: string }
 const BANNED = ['in today\'s fast-paced', 'in today\'s world', 'in the world of', 'delve', 'tapestry', 'landscape of', 'navigate the', 'ensure that', 'crucial', 'game-changer', 'game changer', 'unlock', 'elevate', 'seamless', 'in conclusion', 'it\'s important to note', 'it is important to note', 'look no further', 'whether you\'re a', 'dive into', 'a testament to', 'rest assured', 'peace of mind', 'stand the test of time']
 /** First-person experience claims: an AI draft must not pretend to have done the work (Google asks for honest authorship and real expertise). */
 const FIRST_PERSON = /\bI['’](?:ve|m|d|ll)\b|\bI (?:have|am|was|would|recommend|think|always|never|used to)\b|\bmy (?:\d+ )?years\b|\bin my experience\b|\bwe['’]ve (?:done|seen|tested)\b/i
-export const bannedPhrasesIn = (text: string): string[] => { const l = text.toLowerCase(); return BANNED.filter((b) => l.includes(b)) }
+const bannedPhrasesIn = (text: string): string[] => { const l = text.toLowerCase(); return BANNED.filter((b) => l.includes(b)) }
 
 const FACTS = 'Facts you may state about {site}: it is free to post a job; workers who cover that city see the request and send a price; up to 5 workers can answer; the client chooses; the client pays the worker directly; both leave a review after the job. Never say {site} checks, vets, insures or guarantees anyone.'
 
@@ -250,7 +250,7 @@ export function buildArticlePrompt({ title, keyword, intent, services, site }: {
     user: `Write the article.\nTitle to use or improve slightly: ${title}\nSearch phrase: ${keyword}\nWhat the reader wants: ${intent || 'a clear, honest answer they can act on today'}`,
   }
 }
-export interface ParsedArticle { title: string; seoTitle: string; description: string; keyword: string; excerpt: string; imageQuery: string; category: string; body: string }
+interface ParsedArticle { title: string; seoTitle: string; description: string; keyword: string; excerpt: string; imageQuery: string; category: string; body: string }
 const FIELD = '(?:TITLE|SEO_TITLE|META_DESCRIPTION|KEYWORD|EXCERPT|CATEGORY|IMAGE_QUERY)'
 /** Models often decorate the labels (**TITLE:** ...), fence the whole answer, or use *** instead of ---. Accept all of that. */
 export function parseArticleOutput(raw: string, fallbackTitle = ''): ParsedArticle | null {
@@ -291,7 +291,7 @@ export function cleanBody(body: string): string {
 
 // ---------- quality checks shown before publishing ----------
 const tokens = (s: string) => new Set(slugify(s, 200).split('-').filter(Boolean))
-export function titleSimilarity(a: string, b: string): number {
+function titleSimilarity(a: string, b: string): number {
   const x = tokens(a), y = tokens(b)
   if (!x.size || !y.size) return 0
   let common = 0
@@ -300,7 +300,7 @@ export function titleSimilarity(a: string, b: string): number {
 }
 export const findSimilar = (title: string, others: string[], threshold = 0.6): string[] => others.filter((o) => titleSimilarity(title, o) >= threshold)
 /** `soft` checks are shown to the admin but never stop an automatic publish (a photo, a title one character long, a meta description a few characters off). */
-export interface CheckItem { label: string; pass: boolean; detail?: string; soft?: boolean }
+interface CheckItem { label: string; pass: boolean; detail?: string; soft?: boolean }
 export function checkArticle(a: Pick<ArticleFields, 'title' | 'slug' | 'keyword' | 'seoTitle' | 'description' | 'body' | 'imageUrl'>, otherTitles: string[] = []): CheckItem[] {
   const kw = a.keyword.toLowerCase().trim()
   const words = wordCount(a.body)

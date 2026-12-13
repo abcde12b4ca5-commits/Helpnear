@@ -1,5 +1,6 @@
 import { upgradeWorkerCategories } from './categoryAliases'
-import { OwnReturnError, ownFlowWanted, readOwnReturn, startOwnGoogleFlow, type GoogleIntent } from './googleFlow'
+import { claimReferral } from './referrals'
+import { assertTokenIsForThisSite, OwnReturnError, ownFlowWanted, readOwnReturn, startOwnGoogleFlow, type GoogleIntent } from './googleFlow'
 import { useNavigate } from 'react-router-dom'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -166,7 +167,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const finishGoogle = useCallback(async (cred: UserCredential, intent: GoogleIntent) => {
     if (intent.mode === 'signup') {
       const role = await completeGoogleSignUp(cred, intent.role, intent.displayName)
-      const { claimReferral } = await import('./referrals')
       await claimReferral(role)
       navigate(role === 'worker' ? '/onboarding' : '/post', { replace: true })
     } else {
@@ -220,6 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const r = readOwnReturn(hash)
       if (!r.ok) throw new OwnReturnError(r.message, r.debug)
       step('Signing you in…')
+      try { await assertTokenIsForThisSite(r.accessToken) } catch (e) { throw new OwnReturnError(e instanceof Error ? e.message : 'Google sign-in could not be verified.', r.debug) }
       ensureAppCheck()
       const cred = await signInWithCredential(auth, GoogleAuthProvider.credential(null, r.accessToken))
       step(r.intent.mode === 'signup' ? 'Creating your profile…' : 'Almost done…')

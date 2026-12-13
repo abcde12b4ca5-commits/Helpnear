@@ -13,7 +13,7 @@ export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useE
     "'self'",
     'https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com',
     'https://firebaseinstallations.googleapis.com', 'https://fcmregistrations.googleapis.com', 'https://firebaseappcheck.googleapis.com',
-    'https://www.googleapis.com',
+    'https://www.googleapis.com', 'https://oauth2.googleapis.com', // oauth2: asks Google who an access token was issued to (googleFlow.assertTokenIsForThisSite)
     worker,
     ...(useEmulators ? ['http://localhost:8080', 'http://localhost:9099', 'ws://localhost:8080'] : []),
   ].filter(Boolean)

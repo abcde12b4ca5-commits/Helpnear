@@ -19,5 +19,10 @@ keep_vars = true
 
 # Secrets (never commit): wrangler secret put FIREBASE_SA_JSON ; wrangler secret put TURNSTILE_SECRET
 
+# Optional (blog): the real person who reviews and publishes articles. Set these two as variables on the worker AND on the Pages project
+# (same dashboard places as above). EDITOR_NAME is recorded on each article when it is published and shown as "Reviewed and edited by".
+# Leave them out to show no name; write only what is true.
+#   EDITOR_NAME = "..."      EDITOR_TITLE = "..."   (EDITOR_TITLE and SUPPORT_EMAIL are only read by the Pages site)
+
 # Optional (blog): wrangler secret put PEXELS_API_KEY   (free key from pexels.com/api, for stock photos)
 # Optional (blog): INDEXNOW_KEY = "<the key in public/<key>.txt>"   so new articles are announced to Bing immediately

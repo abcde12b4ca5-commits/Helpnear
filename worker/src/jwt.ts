@@ -8,7 +8,7 @@ export function b64url(data: ArrayBuffer | Uint8Array | string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export function fromB64url(s: string): Uint8Array<ArrayBuffer> {
+function fromB64url(s: string): Uint8Array<ArrayBuffer> {
   const b64 = s.replace(/-/g, '+').replace(/_/g, '/')
   const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))
   return Uint8Array.from(bin, (c) => c.charCodeAt(0))
@@ -16,7 +16,7 @@ export function fromB64url(s: string): Uint8Array<ArrayBuffer> {
 
 const RSA = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } as const
 
-export async function importPrivateKey(pem: string): Promise<CryptoKey> {
+async function importPrivateKey(pem: string): Promise<CryptoKey> {
   const body = pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')
   const der = Uint8Array.from(atob(body), (c) => c.charCodeAt(0))
   return crypto.subtle.importKey('pkcs8', der, RSA, false, ['sign'])

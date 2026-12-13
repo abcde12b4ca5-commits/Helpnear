@@ -30,7 +30,7 @@ import { sendNotification } from './notifications'
 import { notifyAdmin, notifyEvent, notifyNewRequest } from './push'
 import type { ClaimDoc, ClaimStatus, LocationDoc, PhotosDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
 
-export const PAGE_SIZE = 20
+const PAGE_SIZE = 20
 export type Cursor = QueryDocumentSnapshot<DocumentData> | null
 
 const toRequest = (d: QueryDocumentSnapshot<DocumentData>): RequestDoc => ({ ...(d.data() as Omit<RequestDoc, 'id'>), id: d.id })
@@ -396,7 +396,7 @@ export async function getClientStats(uid: string): Promise<Stats> {
 }
 
 /** Hours after the appointment before the client may press "the worker did not come". */
-export const NO_SHOW_REASON = 'Worker did not show up'
+const NO_SHOW_REASON = 'Worker did not show up'
 export const noShowOpensAt = (c: ClaimDoc, afterHours: number): number | null => (c.scheduledAt ? c.scheduledAt.toMillis() + afterHours * 3600_000 : null)
 
 /** The client says the agreed worker did not come. Only possible after the appointment plus the waiting time (the rules check it too).

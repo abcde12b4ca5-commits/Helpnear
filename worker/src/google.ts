@@ -88,6 +88,7 @@ async function getFirebaseKey(kid: string): Promise<CryptoKey | null> {
 
 /** Request body as a plain object. Anything else (bad JSON, null, an array, a string, more than 100 KB) becomes {} so the caller answers 400, never a crash. */
 export async function readJson(req: Request): Promise<Record<string, unknown>> {
+  if (Number(req.headers.get('content-length') ?? 0) > 100_000) return {} // declared too big: do not even read it
   let text: string
   try { text = await req.text() } catch { return {} }
   if (text.length > 100_000) return {}
@@ -97,7 +98,7 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   } catch { return {} }
 }
 
-export interface VerifiedUser { uid: string; emailVerified: boolean }
+interface VerifiedUser { uid: string; emailVerified: boolean }
 
 /** Verifies a Firebase Auth ID token (signature, expiry, issuer, audience). */
 export async function verifyIdToken(idToken: string, projectId: string, getKey: (kid: string) => Promise<CryptoKey | null> = getFirebaseKey, now = Date.now()): Promise<VerifiedUser> {

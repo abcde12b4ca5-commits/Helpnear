@@ -33,9 +33,6 @@
 /admin*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
-/chat/*
-  X-Robots-Tag: noindex, nofollow
-  Cache-Control: no-store
 /login
   X-Robots-Tag: noindex
   Cache-Control: no-store

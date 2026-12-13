@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildGoogleAuthUrl, looksLikePhone, ownFlowWanted, readOwnReturn, saveError, startOwnGoogleFlow, takeError } from '../../src/lib/googleFlow'
+import { assertTokenIsForThisSite, buildGoogleAuthUrl, looksLikePhone, ownFlowWanted, readOwnReturn, saveError, startOwnGoogleFlow, takeError } from '../../src/lib/googleFlow'
 
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
@@ -91,5 +91,25 @@ describe('the message a failed sign-in leaves for the next screen', () => {
     vi.stubGlobal('sessionStorage', { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') }, removeItem() { throw new Error('blocked') } })
     expect(() => saveError('x')).not.toThrow()
     expect(takeError()).toBeNull()
+  })
+})
+
+describe('the access token must have been issued to this site', () => {
+  const CLIENT = 'site-client.apps.googleusercontent.com'
+  const answer = (body: unknown, ok = true) => vi.fn(async () => ({ ok, json: async () => body }) as Response)
+  it('accepts a token issued to this site and asks Google without sending cookies or a referrer', async () => {
+    const f = answer({ aud: CLIENT, azp: CLIENT })
+    await expect(assertTokenIsForThisSite('tok+1/2', CLIENT, f as unknown as typeof fetch)).resolves.toBeUndefined()
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://oauth2.googleapis.com/tokeninfo?access_token=tok%2B1%2F2'); expect(init).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
+  })
+  it('refuses a token issued to another site', async () => {
+    await expect(assertTokenIsForThisSite('t', CLIENT, answer({ aud: 'attacker.apps.googleusercontent.com', azp: CLIENT }) as unknown as typeof fetch)).rejects.toThrow('could not be verified')
+  })
+  it('refuses when Google does not answer, answers with an error, or answers with something else (it fails closed)', async () => {
+    await expect(assertTokenIsForThisSite('t', CLIENT, vi.fn(async () => { throw new Error('offline') }) as unknown as typeof fetch)).rejects.toThrow('could not be verified')
+    await expect(assertTokenIsForThisSite('t', CLIENT, answer({ error: 'invalid_token' }, false) as unknown as typeof fetch)).rejects.toThrow('could not be verified')
+    await expect(assertTokenIsForThisSite('t', CLIENT, answer(null) as unknown as typeof fetch)).rejects.toThrow('could not be verified')
+    await expect(assertTokenIsForThisSite('t', CLIENT, answer({}) as unknown as typeof fetch)).rejects.toThrow('could not be verified')
   })
 })

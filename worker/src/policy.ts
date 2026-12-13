@@ -5,7 +5,7 @@
 import { docsUrl, fsBool, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, type Env, type FsFields } from './google'
 import { pushToUser } from './push'
 
-export interface PolicyConfig {
+interface PolicyConfig {
   autoRulesEnabled: boolean
   penaltyWindowDays: number
   clientFreezeAt: number
@@ -28,7 +28,7 @@ const DAY = 86_400_000
 const HOUR = 3_600_000
 const COUNTED = ['late_cancel', 'no_response', 'dispute'] // 'warning' and 'conduct' belong to the admin's own ladder; 'no_show' has its own limit (noShowFreezeAt)
 
-export interface PolicyResult { disabled?: boolean; reminders?: number; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; photosCleared?: number; stoppedEarly: boolean }
+interface PolicyResult { disabled?: boolean; reminders?: number; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; photosCleared?: number; stoppedEarly: boolean }
 
 interface Doc { name: string; updateTime?: string; fields?: FsFields }
 class BudgetExceeded extends Error {}

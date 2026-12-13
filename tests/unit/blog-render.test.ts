@@ -9,7 +9,7 @@ const others: PostCard[] = [{ slug: 'other-one', title: 'Other one', excerpt: ''
 describe('blog pages', () => {
   it('renders an article with one H1, hero image with credit, video, body, links to more articles, and structured data', async () => {
     const page = renderPost(post, others, 'Helpnear', 'https://site.example')
-    const res = await shellResponse(env, 'https://site.example', { ...page, path: '/blog/lawn-mowing-cost' }, 'Helpnear')
+    const res = await shellResponse(env, 'https://site.example', { ...page, path: '/blog/lawn-mowing-cost' })
     const html = await res.text()
     expect(res.status).toBe(200)
     expect(html.match(/<h1>/g)).toHaveLength(1)
@@ -25,20 +25,20 @@ describe('blog pages', () => {
   })
   it('escapes everything a writer typed: no script, no raw angle brackets from the title', async () => {
     const page = renderPost(post, [], 'Helpnear', 'https://site.example')
-    const html = await (await shellResponse(env, 'https://site.example', { ...page, path: '/blog/x' }, 'Helpnear')).text()
+    const html = await (await shellResponse(env, 'https://site.example', { ...page, path: '/blog/x' })).text()
     expect(html).not.toMatch(/<script>alert/)
     expect(html).toContain('What Changes the Price of &lt;Lawn&gt; Mowing')
     expect(html).not.toContain('<Lawn>')
   })
   it('keeps the site security headers from the template and drops its noindex', async () => {
-    const res = await shellResponse(env, 'https://site.example', { ...renderIndex([], 'Helpnear', undefined, 'https://site.example'), path: '/blog' }, 'Helpnear')
+    const res = await shellResponse(env, 'https://site.example', { ...renderIndex([], 'Helpnear', undefined, 'https://site.example'), path: '/blog' })
     expect(res.headers.get('content-security-policy')).toBe("default-src 'self'")
     expect(res.headers.get('x-robots-tag')).toBeNull()
     expect(res.headers.get('content-type')).toContain('text/html')
     expect(res.headers.get('cache-control')).toContain('s-maxage=300')
   })
   it('answers 404 with noindex and no caching for a missing article', async () => {
-    const res = await shellResponse(env, 'https://site.example', { title: 'Article not found', description: 'x', body: '<h1>Article not found</h1>', jsonld: {}, path: '/blog/nope', status: 404, robots: 'noindex' }, 'Helpnear')
+    const res = await shellResponse(env, 'https://site.example', { title: 'Article not found', description: 'x', body: '<h1>Article not found</h1>', jsonld: {}, path: '/blog/nope', status: 404, robots: 'noindex' })
     expect(res.status).toBe(404)
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(await res.text()).toContain('<meta name="robots" content="noindex">')
@@ -52,7 +52,7 @@ describe('blog pages', () => {
   it('adds a table of contents, a mid-article call to action, related and popular cities blocks, FAQ and breadcrumb data', async () => {
     const others2: PostCard[] = [{ slug: 'cost-guide', title: 'Cost guide', excerpt: '', imageUrl: '', imageAlt: '', publishedAt: '2026-10-02T00:00:00Z', category: 'cost-guides' }, { slug: 'mow-tips', title: 'Mow tips', excerpt: '', imageUrl: '', imageAlt: '', publishedAt: '2026-09-01T00:00:00Z', category: 'lawn-care' }]
     const page = renderPost(long, others2, 'Helpnear', 'https://site.example')
-    const html = await (await shellResponse(env, 'https://site.example', { ...page, path: '/blog/lawn-mowing-cost' }, 'Helpnear')).text()
+    const html = await (await shellResponse(env, 'https://site.example', { ...page, path: '/blog/lawn-mowing-cost' })).text()
     expect(html).toContain('aria-label="Table of contents"')
     expect(html).toContain('href="#one"')
     expect(html).toContain('id="quick-answers"')
@@ -75,7 +75,7 @@ describe('blog pages', () => {
   })
   it('does not load the calculator script or add FAQ data when the article has neither', async () => {
     const page = renderPost({ ...long, body: '## One\n\ntext\n\n## Two\n\ntext' }, [], 'Helpnear', 'https://site.example')
-    const html = await (await shellResponse(env, 'https://site.example', { ...page, path: '/blog/x' }, 'Helpnear')).text()
+    const html = await (await shellResponse(env, 'https://site.example', { ...page, path: '/blog/x' })).text()
     expect(html).not.toContain('blog-calc.js')
     expect(html).not.toContain('FAQPage')
     expect(html).not.toContain('aria-label="Table of contents"')

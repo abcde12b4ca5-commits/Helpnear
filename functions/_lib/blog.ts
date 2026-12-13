@@ -2,12 +2,12 @@
 // is live within minutes of publishing, with no rebuild. The page frame (head, menu, footer, styles) is the same template the static pages use.
 import { BLOG_CATEGORIES, categoryOf, escapeHtml, extractFaq, extractToc, fillSiteTokens, renderMarkdown, videoEmbed, wordCount, youtubeId } from '../../src/shared/articles'
 import CITIES from '../../src/shared/cities.json'
+import { DEFAULT_PROJECT } from './project'
 
 export interface PagesEnv { ASSETS: { fetch(req: Request): Promise<Response> }; FIREBASE_PROJECT_ID?: string; /** Optional: the job or credential of the person who reviews articles (shown after their name; write only what is true). */ EDITOR_TITLE?: string; /** Optional: the real address where readers can report an error. The corrections paragraph only names a contact when this is set. */ SUPPORT_EMAIL?: string }
 export interface PostCard { slug: string; title: string; excerpt: string; imageUrl: string; imageAlt: string; publishedAt: string; updatedAt?: string; category: string }
 export interface Post extends PostCard { description: string; seoTitle: string; body: string; imageCredit: string; imageCreditUrl: string; videoUrl: string; keyword: string; /** The person who read, fact-checked and published the article (empty for articles published before reviews were recorded). */ reviewedBy?: string; reviewedAt?: string }
 
-const DEFAULT_PROJECT = 'helpnear-48ff5'
 type Fv = Record<string, { stringValue?: string; timestampValue?: string }> | undefined
 const s = (f: Fv, k: string) => f?.[k]?.stringValue ?? ''
 const t = (f: Fv, k: string) => f?.[k]?.timestampValue ?? ''
@@ -149,7 +149,7 @@ export function renderPost(p: Post, others: PostCard[], brand: string, origin: s
 
 const KEEP = ['content-security-policy', 'strict-transport-security', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy']
 /** Fills the static page template (written by the build) and returns it with the site's security headers. */
-export async function shellResponse(env: PagesEnv, origin: string, page: { title: string; description: string; body: string; jsonld: unknown; path: string; ogImage?: string; status?: number; robots?: string }, brand: string): Promise<Response> {
+export async function shellResponse(env: PagesEnv, origin: string, page: { title: string; description: string; body: string; jsonld: unknown; path: string; ogImage?: string; status?: number; robots?: string }): Promise<Response> {
   const shell = await env.ASSETS.fetch(new Request(`${origin}/_blog-shell.tpl`))
   if (!shell.ok) return new Response('Blog template missing: run a full build.', { status: 500 })
   const headers = new Headers({ 'content-type': 'text/html; charset=utf-8', 'cache-control': page.status && page.status !== 200 ? 'no-store' : 'public, max-age=300, s-maxage=300' })
@@ -162,6 +162,5 @@ export async function shellResponse(env: PagesEnv, origin: string, page: { title
     .replace('%%BODY%%', () => page.body)
   if (page.ogImage) html = html.replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a: string, b: string) => `${a}${escapeHtml(page.ogImage!)}${b}`)
   if (page.robots) html = html.replace(/<meta name="robots" content="[^"]*">/, `<meta name="robots" content="${page.robots}">`)
-  void brand
   return new Response(html, { status: page.status ?? 200, headers })
 }

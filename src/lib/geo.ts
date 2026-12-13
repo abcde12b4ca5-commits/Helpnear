@@ -6,8 +6,8 @@ export const CELL_PRECISION = 4
 export const RADIUS_OPTIONS = [10, 25, 50] as const
 export const MAX_MATCH_KEYS = 500 // keep in sync with firestore.rules (workers.matchKeys size cap)
 
-export interface ZipInfo { zip: string; lat: number; lng: number; city: string; state: string }
-export interface Bounds { minLat: number; maxLat: number; minLng: number; maxLng: number }
+interface ZipInfo { zip: string; lat: number; lng: number; city: string; state: string }
+interface Bounds { minLat: number; maxLat: number; minLng: number; maxLng: number }
 
 export function encodeGeohash(lat: number, lng: number, precision = CELL_PRECISION): string {
   let minLat = -90, maxLat = 90, minLng = -180, maxLng = 180, bit = 0, ch = 0, even = true, out = ''

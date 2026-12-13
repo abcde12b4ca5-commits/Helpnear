@@ -7,8 +7,8 @@
 // Needs, in Cloudflare Pages > Settings > Variables and secrets: the secret FIREBASE_SA_JSON (the same one the article tools use).
 import worker from '../../worker/src/index'
 import type { Env } from '../../worker/src/google'
+import { DEFAULT_PROJECT } from '../_lib/project'
 
-const DEFAULT_PROJECT = 'helpnear-48ff5' // the same fallback functions/_lib/blog.ts and functions/api/articles use
 const MAX_BODY = 20_000
 const ROUTES = new Set(['push', 'push-new', 'push-test', 'categories'])
 const reply = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })

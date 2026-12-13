@@ -63,7 +63,7 @@ export async function storeNotification(sa: ServiceAccount, env: Env, userId: st
   } catch { return false }
 }
 
-export interface PushTestResult { devices: number; sent: number; failures: { status: number; reason: string }[] }
+interface PushTestResult { devices: number; sent: number; failures: { status: number; reason: string }[] }
 
 /** What a failed FCM answer means, in words the site owner can act on. */
 function explainFcm(status: number, fcmMessage: string): string {

@@ -4,8 +4,8 @@
 // Needs, in Cloudflare Pages > Settings: the Workers AI binding named AI, the secret FIREBASE_SA_JSON and the secret CRON_SECRET.
 import { handleAngles, handleGenerate, handleImages, handlePublish, handleRunNow, runArticleJob } from '../../../worker/src/articles'
 import type { Env } from '../../../worker/src/google'
+import { DEFAULT_PROJECT } from '../../_lib/project'
 
-const DEFAULT_PROJECT = 'helpnear-48ff5' // the same fallback functions/_lib/blog.ts uses
 type Handler = (req: Request, env: Env, cors: Record<string, string>) => Promise<Response>
 const ADMIN: Record<string, Handler> = { angles: handleAngles, generate: handleGenerate, publish: handlePublish, images: handleImages, 'run-now': handleRunNow }
 const reply = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
