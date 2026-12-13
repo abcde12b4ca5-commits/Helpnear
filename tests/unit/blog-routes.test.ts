@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({ listPosts: vi.fn(), getPost: vi.fn(), shell: vi.fn
 vi.mock('../../functions/_lib/blog', () => ({
   listPosts: h.listPosts, getPost: h.getPost, shellResponse: h.shell,
   renderIndex: (posts: unknown[], _b: string, category: string | undefined) => ({ title: `index:${category ?? 'all'}:${posts.length}`, description: 'd', body: 'b', jsonld: {} }),
+  renderPolicy: () => ({ title: 'policy', description: 'd', body: 'b', jsonld: {} }),
   renderPost: (p: { slug: string }) => ({ title: `post:${p.slug}`, description: 'd', body: 'b', jsonld: {}, ogImage: '' }),
 }))
 import { onRequestGet as blogGet } from '../../functions/blog/[[path]]'
@@ -80,6 +81,13 @@ describe('/blog/*', () => {
   })
 })
 
+describe('/blog/editorial-policy', () => {
+  it('is served as its own page and never looked up as an article', async () => {
+    const res = await get('/blog/editorial-policy', ['editorial-policy'])
+    expect(res.status).toBe(200); expect(page()).toMatchObject({ title: 'policy', path: '/blog/editorial-policy' }); expect(h.getPost).not.toHaveBeenCalled()
+  })
+})
+
 describe('/sitemap-blog.xml', () => {
   const sm = () => sitemapGet({ request: new Request('https://site.example/sitemap-blog.xml'), env, waitUntil: () => undefined })
   it('lists the blog home and every article with its publish date', async () => {
@@ -88,7 +96,8 @@ describe('/sitemap-blog.xml', () => {
     expect(res.headers.get('content-type')).toContain('application/xml'); expect(res.headers.get('cache-control')).toBe('public, max-age=900')
     expect(xml).toContain('<loc>https://site.example/blog</loc><lastmod>2026-12-01</lastmod>')
     expect(xml).toContain('<loc>https://site.example/blog/a-post</loc><lastmod>2026-11-15</lastmod>')
-    expect(xml.match(/<url>/g)).toHaveLength(3)
+    expect(xml.match(/<url>/g)).toHaveLength(4) // blog home, the editorial policy page and 2 articles
+    expect(xml).toContain('<loc>https://site.example/blog/editorial-policy</loc>')
   })
   it('with no articles it still lists /blog, without a date', async () => {
     h.listPosts.mockResolvedValue([])

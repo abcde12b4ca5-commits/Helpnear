@@ -54,17 +54,17 @@ const cron = (e = env, secret = 's3cret-value') => onRequestPost({ request: new 
 const settings = () => ({ mode: sv('publish'), everyDays: { integerValue: '1' }, perDay: { integerValue: '3' }, perTitle: { integerValue: '1' }, topics: { arrayValue: { values: ['How Much Does House Cleaning Cost in the US? (Complete Price Guide)', 'How Often Should You Mow Your Lawn? (Seasonal Schedule)'].map(sv) } } })
 
 describe('automatic publishing, end to end through POST /api/articles/cron', () => {
-  it('publishes the first title right away, tells Bing, and removes it from the list', async () => {
+  it('saves the first title as a DRAFT (the schedule never publishes), tells nobody at Bing, and removes it from the list', async () => {
     const w = world(settings())
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-11-22T10:00:00Z'))
     const res = await cron()
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ ran: true })
     expect(w.saved).toHaveLength(1)
-    expect(w.saved[0].status.stringValue).toBe('published')
+    expect(w.saved[0].status.stringValue).toBe('draft')
     expect(w.saved[0].title.stringValue).toContain('House Cleaning Cost')
-    expect(w.saved[0].publishedAt).toBeTruthy()
-    expect(w.pings[0]).toContain('https%3A%2F%2Fhelpnear.pages.dev%2Fblog%2F')
+    expect(w.saved[0].publishedAt).toBeUndefined()
+    expect(w.pings).toHaveLength(0)
     expect(w.settings.topics.arrayValue.values.map((v: any) => v.stringValue)).toEqual(['How Often Should You Mow Your Lawn? (Seasonal Schedule)'])
   })
   it('runs every hour but writes only one article per 8 hours (3 a day)', async () => {
@@ -76,7 +76,7 @@ describe('automatic publishing, end to end through POST /api/articles/cron', () 
     vi.setSystemTime(Date.parse('2026-11-22T18:07:00Z'))
     expect(await (await cron()).json()).toMatchObject({ ran: true })
     expect(w.saved).toHaveLength(2)
-    expect(w.saved.every((a) => a.status.stringValue === 'published')).toBe(true)
+    expect(w.saved.every((a) => a.status.stringValue === 'draft')).toBe(true)
   })
   it('refuses a wrong or missing secret and writes nothing', async () => {
     const w = world(settings())
@@ -90,20 +90,19 @@ describe('automatic publishing, end to end through POST /api/articles/cron', () 
     expect(w.saved).toHaveLength(0)
   })
 
-  it('tells the owner about every published article: a bell notification, a Telegram message, and "last published" in the panel', async () => {
+  it('tells the owner about every new draft that waits for review: a bell notification and a Telegram message, and never claims anything was published', async () => {
     const w = world(settings())
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-11-22T10:00:00Z'))
     await cron({ ...env, TELEGRAM_BOT_TOKEN: 'tok', TELEGRAM_CHAT_ID: '42' } as typeof env)
     expect(w.notes).toHaveLength(1)
-    expect(w.notes[0].message.stringValue).toContain('Article published: How Much Does House Cleaning Cost')
-    expect(w.notes[0].requestId.stringValue).toMatch(/^article-/)
+    expect(w.notes[0].message.stringValue).toContain('Draft ready for your review: How Much Does House Cleaning Cost')
+    expect(w.notes[0].requestId.stringValue).toMatch(/^article-draft-/)
     expect(w.notes[0].read.booleanValue).toBe(false)
     expect(w.telegram).toHaveLength(1)
     expect(w.telegram[0].chat_id).toBe('42')
-    expect(w.telegram[0].text).toContain('https://helpnear.pages.dev/blog/')
-    expect(w.settings.lastPublishedSlug.stringValue).toBeTruthy()
-    expect(w.settings.lastPublishedTitle.stringValue).toContain('House Cleaning Cost')
-    expect(w.settings.lastPublishedAt.timestampValue).toBeTruthy()
+    expect(w.telegram[0].text).toContain('Draft ready for your review')
+    expect(w.telegram[0].text).not.toContain('/blog/') // a draft has no public page yet
+    expect(w.settings.lastPublishedSlug).toBeUndefined()
   })
   it('sends no Telegram message when it is not set up, and never fails the run because of a notification', async () => {
     const w = world(settings())
@@ -111,11 +110,13 @@ describe('automatic publishing, end to end through POST /api/articles/cron', () 
     expect(w.telegram).toHaveLength(0)
     expect(w.notes).toHaveLength(1)
   })
-  it('does not notify for a draft (nothing was published)', async () => {
-    const w = world({ ...settings(), mode: sv('draft') })
-    await cron()
-    expect(w.saved[0].status.stringValue).toBe('draft')
-    expect(w.notes).toHaveLength(0)
+  it('the old "publish" and "checked" modes no longer publish: a person must review every article', async () => {
+    for (const mode of ['publish', 'checked', 'draft']) {
+      const w = world({ ...settings(), mode: sv(mode) })
+      await cron()
+      expect(w.saved[0].status.stringValue).toBe('draft')
+      expect(w.pings).toHaveLength(0)
+    }
   })
   it('warns the owner once a day when the automatic run fails', async () => {
     const w = world(settings())

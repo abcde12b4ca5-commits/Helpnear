@@ -14,6 +14,10 @@ export interface Env {
   TELEGRAM_CHAT_ID?: string
   /** Optional: site name used in prompts. Default Helpnear. */
   SITE_NAME?: string
+  /** Optional: the real person who reviews and publishes articles. Stored on each article when published and shown as "Reviewed by" (and as `editor` in the page's structured data). Leave empty to show no name. */
+  EDITOR_NAME?: string
+  /** Optional: that person's job or credential (shown after the name), for example "Licensed general contractor". Only write what is true. */
+  EDITOR_TITLE?: string
   /** Optional. Set to 'true' (wrangler var) to require a verified e-mail again. Off by default. */
   REQUIRE_VERIFIED_EMAIL?: string
   /** Dodo Payments (commission). Secrets: DODO_API_KEY, DODO_WEBHOOK_SECRET (whsec_...). Variables: DODO_PRODUCT_ID (a one-time "pay what you want" product), DODO_ENV ('live' or 'test', default test), DODO_MIN_CENTS (the product's minimum price in cents, default 100). */

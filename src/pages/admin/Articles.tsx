@@ -91,11 +91,9 @@ function SettingsPanel() {
       <p className="text-sm text-mu">يكتب العامل (Worker) المقالات تلقائيًا بذكاء Cloudflare المجاني، واحدًا بعد الآخر على مدار اليوم. ضع عناوينك بالأسفل وسيمشي على القائمة من الأعلى. وعندما تفرغ القائمة يختار مواضيع جديدة من خدماتك.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="ماذا نفعل بكل مقال جديد" htmlFor="art-mode">
-          <select id="art-mode" className={input} value={s.mode} onChange={(e) => setS({ ...s, mode: e.target.value as ArticleSettings['mode'] })}>
+          <select id="art-mode" className={input} value={s.mode === 'off' ? 'off' : 'draft'} onChange={(e) => setS({ ...s, mode: e.target.value as ArticleSettings['mode'] })}>
             <option value="off">متوقف (لا يكتب شيئًا)</option>
             <option value="draft">حفظه كمسودة لأراجعها (الأكثر أمانًا)</option>
-            <option value="checked">نشره تلقائيًا فقط إذا اجتاز فحوص الجودة، وإلا مسودة</option>
-            <option value="publish">نشر كل شيء تلقائيًا (بدون مراجعة)</option>
           </select>
         </Field>
         <Field label="عدد المقالات" htmlFor="art-per">
@@ -109,8 +107,7 @@ function SettingsPanel() {
           <select id="art-title-count" className={input} value={s.perTitle} onChange={(e) => setS({ ...s, perTitle: Number(e.target.value) })}>{Array.from({ length: MAX_PER_TITLE }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}</select>
         </Field>
       </div>
-      {s.mode === 'publish' && <p className="text-sm" style={{ color: 'var(--warn-tx)' }} role="alert">هذا ينشر نصًا من الذكاء الاصطناعي على موقعك دون أن يراجعه أحد. محركات البحث تعتبر كثرة المقالات غير المراجعة ضعيفة الجودة. خيار “النشر فقط إذا اجتاز الفحوص” أكثر أمانًا.</p>}
-      {s.mode === 'checked' && <p className="text-xs text-mu">الشروط: 900 كلمة فأكثر، وعبارة البحث في العنوان والفقرة الأولى وأحد العناوين الفرعية، و5 عناوين فرعية مختلفة فأكثر، ورابطان فأكثر لصفحات خدماتك، بدون عبارات الذكاء الاصطناعي الجاهزة، وبدون مبالغ بالدولار، وغير مشابه لمقال موجود. غياب الصورة أو قِصر العنوان قليلًا لا يمنع النشر.</p>}
+      {s.mode !== 'off' && <p className="text-xs text-mu">كل مقال يكتبه الذكاء الاصطناعي يُحفظ كمسودة فقط، ولا يُنشر إلا بعد أن تقرأه أنت وتتحقق من معلوماته وتضغط «حفظ ونشر». هذا ما تطلبه جوجل: تقول سياستها إن إنشاء صفحات كثيرة بالذكاء الاصطناعي دون قيمة حقيقية للقارئ قد يُعدّ «محتوى مُنتَجًا بكميات» (scaled content abuse)، وتطلب مراجعة محتوى الذكاء الاصطناعي ومراجعة صحته قبل النشر.</p>}
       <Field label="العناوين المطلوب كتابتها (عنوان في كل سطر، من الأعلى)" htmlFor="art-topics" hint="عناوين بالإنجليزية. يمكن إضافة تفاصيل في السطر: “Title | search phrase | x2” (من x1 إلى x3 يحدد عدد مقالات هذا العنوان). بدون عبارة بحث يختارها الذكاء الاصطناعي.">
         <textarea id="art-topics" dir="ltr" rows={10} className={`${input} font-mono text-sm`} value={topics} onChange={(e) => setTopics(e.target.value)} placeholder={'How to choose a lawn mowing service\nGutter cleaning before winter | gutter cleaning | x2\nWhat to ask a handyman before hiring'} />
       </Field>
@@ -140,7 +137,6 @@ function GeneratePanel({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<{ title: string; slug: string; published: boolean }[]>([])
-  const [publishNow, setPublishNow] = useState(false)
   const suggest = async () => {
     setErr(null); setBusy('جارٍ البحث عن زوايا مختلفة…'); setDone([])
     try { setAngles((await callWorker<{ angles: Angle[] }>('/articles/angles', { topic, count })).angles.map((a) => ({ ...a, on: !a.similarTo?.length }))) } catch (e) { setErr(friendlyError(e)) } finally { setBusy(null) }
@@ -150,14 +146,14 @@ function GeneratePanel({ onDone }: { onDone: () => void }) {
     const chosen = angles.filter((a) => a.on)
     for (const [i, a] of chosen.entries()) {
       setBusy(`جارٍ كتابة المقال ${i + 1} من ${chosen.length}… يستغرق كل مقال نحو نصف دقيقة`)
-      try { const r = await callWorker<{ title: string; slug: string; published: boolean }>('/articles/generate', { title: a.title, keyword: a.keyword, intent: a.intent, publish: publishNow }); setDone((d) => [...d, r]) } catch (e) { setErr(friendlyError(e)); break }
+      try { const r = await callWorker<{ title: string; slug: string; published: boolean }>('/articles/generate', { title: a.title, keyword: a.keyword, intent: a.intent, publish: false }); setDone((d) => [...d, r]) } catch (e) { setErr(friendlyError(e)); break }
     }
     setBusy(null); setAngles([]); onDone()
   }
   return (
     <section className={`${card} space-y-3`} aria-labelledby="art-gen">
       <h2 id="art-gen" className="text-xl">كتابة مقالات بالذكاء الاصطناعي</h2>
-      <p className="text-sm text-mu">اكتب موضوعًا. ستحصل على عدة زوايا مختلفة (أسئلة مختلفة يبحث عنها الناس)، وليس نفس المقال بصياغة أخرى. كل واحد يُحفظ كمسودة لتعدّله وتنشره، أو يُنشر مباشرة إذا فعّلت الخيار بالأسفل.</p>
+      <p className="text-sm text-mu">اكتب موضوعًا. ستحصل على عدة زوايا مختلفة (أسئلة مختلفة يبحث عنها الناس)، وليس نفس المقال بصياغة أخرى. كل واحد يُحفظ كمسودة فقط: اقرأه وصحّحه وتحقق من معلوماته ثم انشره بنفسك.</p>
       <div className="flex flex-wrap items-end gap-3">
         <Field label="الموضوع" htmlFor="gen-topic"><input id="gen-topic" dir="ltr" className={`${input} min-w-[16rem]`} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: lawn mowing" /></Field>
         <Field label="كم مقالًا" htmlFor="gen-count"><select id="gen-count" className={input} value={count} onChange={(e) => setCount(Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></Field>
@@ -172,8 +168,7 @@ function GeneratePanel({ onDone }: { onDone: () => void }) {
               {a.similarTo?.length ? <p className="mt-1 text-xs" style={{ color: 'var(--warn-tx)' }}>قريب جدًا من: {a.similarTo.join(' | ')}</p> : null}
             </div>
           ))}
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />انشر مباشرة بعد الكتابة على رابط الموقع (بدون مراجعة، ويُبلَّغ Bing تلقائيًا)</label>
-          <button type="button" className={btn} onClick={write} disabled={Boolean(busy) || !angles.some((a) => a.on)}>{publishNow ? 'كتابة المقالات المختارة ونشرها' : 'كتابة المقالات المختارة'}</button>
+          <button type="button" className={btn} onClick={write} disabled={Boolean(busy) || !angles.some((a) => a.on)}>كتابة المقالات المختارة</button>
         </div>
       )}
       {busy && <p className="text-sm text-mu" role="status">{busy}</p>}

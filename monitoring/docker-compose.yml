@@ -1,0 +1,232 @@
+# Helpnear monitoring stack: Prometheus, Alertmanager, Grafana, Loki, Alloy + exporters.
+# Nothing here is reachable from the internet: every published port is bound to 127.0.0.1 (use an SSH tunnel or a VPN such as Tailscale to open Grafana).
+# Start:  ./scripts/init-secrets.sh && docker compose up -d      (optional parts: --profile cloudflare / gcp / cf-logs, see README.md)
+
+name: helpnear-monitoring
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+networks:
+  # `backend` has NO route to the internet (internal): the databases of the stack and the exporters live here.
+  backend: { driver: bridge, internal: true }
+  # `egress` is only joined by the few containers that must call out (probing the site, e-mail, Cloudflare and Google APIs).
+  egress: { driver: bridge }
+  # Docker cannot publish a port of a container that sits only on an internal network, so Prometheus and Grafana also join `admin`.
+  # It exists only to carry the 127.0.0.1-only ports below; nothing is exposed to other machines.
+  admin: { driver: bridge }
+
+volumes:
+  prometheus-data: {}
+  alertmanager-data: {}
+  grafana-data: {}
+  loki-data: {}
+  alloy-data: {}
+
+secrets:
+  grafana_admin_password: { file: ./secrets/grafana_admin_password }
+  smtp_password: { file: ./secrets/smtp_password }
+  gcp_sa: { file: ./secrets/gcp-monitoring-sa.json }
+
+services:
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-8GB}
+      - --web.listen-address=:9090
+      - --web.external-url=http://localhost:9090
+    # The admin API and the lifecycle endpoint stay off (their defaults): nobody can delete data or reload through HTTP.
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./prometheus/targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    read_only: true
+    networks: [backend, admin]
+    depends_on: [alertmanager]
+
+  alertmanager:
+    <<: *common
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=            # single instance: no clustering port
+      - --web.external-url=http://localhost:9093
+    ports: ["127.0.0.1:9093:9093"]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    secrets: [smtp_password]
+    read_only: true
+    networks: [backend, egress]   # egress: to reach your SMTP server
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:13.4.0
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_SECURITY_ALLOW_EMBEDDING: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SERVER_ROOT_URL: http://localhost:3000
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/host-containers.json
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [backend, admin]     # admin only carries the 127.0.0.1:3000 port; Grafana talks to Prometheus, Loki and Alertmanager over backend
+    depends_on: [prometheus, loki]
+
+  loki:
+    <<: *common
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    networks: [backend]
+
+  alloy:
+    <<: *common
+    image: grafana/alloy:v1.22.1
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy/data
+    networks: [backend]
+    depends_on: [loki, docker-socket-proxy]
+
+  # Alloy reads container logs through this read-only proxy instead of mounting /var/run/docker.sock itself
+  # (the socket is root on the host). Only the "list/inspect/logs" calls are allowed; every write call is refused.
+  docker-socket-proxy:
+    <<: *common
+    image: tecnativa/docker-socket-proxy:v0.6.0
+    environment:
+      CONTAINERS: "1"
+      NETWORKS: "1"
+      VERSION: "1"
+      PING: "1"
+      EVENTS: "1"
+      POST: "0"
+      INFO: "0"
+      IMAGES: "0"
+      VOLUMES: "0"
+      EXEC: "0"
+      SERVICES: "0"
+      TASKS: "0"
+      SECRETS: "0"
+      AUTH: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      CONFIGS: "0"
+      DISTRIBUTION: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SESSION: "0"
+      SWARM: "0"
+      SYSTEM: "0"
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    read_only: true
+    tmpfs: ["/run"]
+    cap_drop: []                    # the proxy (haproxy) starts as root and drops privileges itself
+    networks: [backend]
+
+  node-exporter:
+    <<: *common
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|run/credentials/.+)($$|/)
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+    read_only: true
+    networks: [backend]
+
+  cadvisor:
+    <<: *common
+    image: gcr.io/cadvisor/cadvisor:v0.61.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    devices: ["/dev/kmsg"]
+    cap_drop: []
+    networks: [backend]
+
+  blackbox:
+    <<: *common
+    image: prom/blackbox-exporter:v0.30.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes: ["./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro"]
+    read_only: true
+    networks: [backend, egress]   # egress: it makes the HTTP requests to your site
+
+  # ---------- optional parts (off unless you start their profile) ----------
+  cloudflare-exporter:             # request / error / CPU metrics of your Workers from Cloudflare's analytics API
+    <<: *common
+    profiles: [cloudflare]
+    image: ghcr.io/lablabs/cloudflare_exporter:0.2.3
+    environment:
+      CF_API_TOKEN: ${CF_API_TOKEN:?set CF_API_TOKEN in .env}
+      CF_ACCOUNTS: ${CF_ACCOUNT_ID:?set CF_ACCOUNT_ID in .env}
+      FREE_TIER: "true"
+      SCRAPE_INTERVAL: "60"
+      LISTEN: ":8080"
+    read_only: true
+    networks: [backend, egress]
+
+  stackdriver-exporter:            # Firestore usage (reads, writes, deletes, connections) from Google Cloud Monitoring
+    <<: *common
+    profiles: [gcp]
+    image: prometheuscommunity/stackdriver-exporter:v0.20.0
+    environment:
+      STACKDRIVER_EXPORTER_GOOGLE_PROJECT_ID: ${GCP_PROJECT_ID:?set GCP_PROJECT_ID in .env}
+      STACKDRIVER_EXPORTER_MONITORING_METRICS_TYPE_PREFIXES: firestore.googleapis.com/document,firestore.googleapis.com/network
+      STACKDRIVER_EXPORTER_MONITORING_METRICS_INTERVAL: 5m
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcp_sa
+    secrets: [gcp_sa]
+    read_only: true
+    networks: [backend, egress]
+
+  cf-tail:                         # streams the live logs of the Worker and of the Pages Functions to stdout, where Alloy picks them up
+    <<: *common
+    profiles: [cf-logs]
+    build: ./cf-tail
+    environment:
+      CLOUDFLARE_API_TOKEN: ${CF_LOGS_API_TOKEN:?set CF_LOGS_API_TOKEN in .env}
+      CLOUDFLARE_ACCOUNT_ID: ${CF_ACCOUNT_ID:?set CF_ACCOUNT_ID in .env}
+      WORKER_NAME: ${CF_WORKER_NAME:-helpnear-worker}
+      PAGES_PROJECT: ${CF_PAGES_PROJECT:?set CF_PAGES_PROJECT in .env}
+    read_only: true
+    tmpfs: ["/tmp", "/home/node/.npm", "/home/node/.config"]
+    networks: [backend, egress]

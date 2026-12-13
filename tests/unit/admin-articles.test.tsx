@@ -61,8 +61,8 @@ describe('Automatic articles (settings)', () => {
     await type(q('#art-per'), '3'); expect(button('حفظ الإعدادات')!.disabled).toBe(false); expect(button('كتابة مقال الآن')!.disabled).toBe(true); unmount()
     h.getArticleSettings.mockResolvedValue(settings({ mode: 'off' })); await mount(); expect(button('كتابة مقال الآن')!.disabled).toBe(true)
   })
-  it('warns about auto-publishing without review, and explains the quality checks', async () => {
-    await mount(); await type(q('#art-mode'), 'publish'); expect(alerts().join('')).toContain('ينشر نصًا من الذكاء الاصطناعي'); await type(q('#art-mode'), 'checked'); expect(text()).toContain('900 كلمة فأكثر'); expect(alerts().join('')).not.toContain('ينشر نصًا')
+  it('offers only Off and Draft (no automatic publishing) and explains why drafts need a person', async () => {
+    await mount(); expect(qa('#art-mode option').map((o) => (o as HTMLOptionElement).value)).toEqual(['off', 'draft']); expect(text()).toContain('كل مقال يكتبه الذكاء الاصطناعي يُحفظ كمسودة فقط'); expect(text()).toContain('scaled content abuse')
   })
   it('flags lines that are too short to be a title', async () => {
     await mount(); await type(q('#art-topics'), 'How to choose a lawn mowing service\nabc'); expect(text()).toContain('1 أسطر غير صالحة')
@@ -102,10 +102,10 @@ describe('AI generator', () => {
     h.callWorker.mockResolvedValueOnce({ title: 'Angle one title', slug: 'angle-one', published: false }); await click(button('كتابة المقالات المختارة'))
     expect(h.callWorker).toHaveBeenLastCalledWith('/articles/generate', { title: 'Angle one title', keyword: 'lawn care', intent: 'how-to', publish: false }); expect(text()).toContain('تم الحفظ:'); expect(text()).toContain('(مسودة)'); expect(q('.rounded-xl')).toBeNull()
   })
-  it('can publish straight away: the button and the result say so, with the public address', async () => {
-    h.callWorker.mockResolvedValueOnce({ angles: [angle()] }); await mount(); await type(q('#gen-topic'), 'lawn'); await click(button('البحث عن زوايا')); await click(qa('input[type="checkbox"]').at(-1)!)
-    expect(button('كتابة المقالات المختارة ونشرها')).not.toBeNull(); h.callWorker.mockResolvedValueOnce({ title: 'Angle one title', slug: 'angle-one', published: true }); await click(button('كتابة المقالات المختارة ونشرها'))
-    expect(h.callWorker.mock.calls.at(-1)![1]).toMatchObject({ publish: true }); expect(text()).toContain('تم النشر على الموقع:'); expect(text()).toContain(`${window.location.origin}/blog/angle-one`)
+  it('has no way to publish straight from the AI writer: the request always asks for a draft', async () => {
+    h.callWorker.mockResolvedValueOnce({ angles: [angle()] }); await mount(); await type(q('#gen-topic'), 'lawn'); await click(button('البحث عن زوايا'))
+    expect(button('كتابة المقالات المختارة ونشرها')).toBeNull(); h.callWorker.mockResolvedValueOnce({ title: 'Angle one title', slug: 'angle-one', published: false }); await click(button('كتابة المقالات المختارة'))
+    expect(h.callWorker.mock.calls.at(-1)![1]).toMatchObject({ publish: false }); expect(text()).toContain('(مسودة)')
   })
   it('writes the ticked angles one by one, and stops at the first error', async () => {
     h.callWorker.mockResolvedValueOnce({ angles: [angle(), angle({ title: 'Second angle', keyword: 'second' }), angle({ title: 'Third angle', keyword: 'third' })] }); await mount(); await type(q('#gen-topic'), 'lawn'); await click(button('البحث عن زوايا'))

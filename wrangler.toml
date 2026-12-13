@@ -9,5 +9,8 @@ FIREBASE_APP_ID = "REPLACE_WITH_FIREBASE_WEB_APP_ID"
 # Comma separated browser origins allowed to call this worker
 ALLOWED_ORIGINS = "http://localhost:5173,https://REPLACE.pages.dev"
 SITE_URL = "https://REPLACE.pages.dev"
+# Optional: the real person who reviews and publishes articles (shown as "Reviewed and edited by"). Leave out if you do not want a name shown. Write only what is true.
+# EDITOR_NAME = ""
+# EDITOR_TITLE = ""
 
 # Secrets (never commit): wrangler secret put FIREBASE_SA_JSON ; wrangler secret put TURNSTILE_SECRET

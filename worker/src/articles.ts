@@ -1,7 +1,7 @@
 // Blog articles: AI drafting (Cloudflare Workers AI, no key needed), stock photo lookup (Pexels, optional key), publishing, and the daily schedule.
 // Everything an admin triggers is checked against admins/{uid} first. The schedule only ever writes DRAFTS unless the admin chose "auto-publish".
 import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields } from './google'
-import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, gatePasses, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
+import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, deriveMeta, fallbackKeyword, findSimilar, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
 
 export const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const DAY = 86_400_000
@@ -121,22 +121,23 @@ async function patchDoc(env: Env, path: string, values: Record<string, V>): Prom
   if (!res.ok) throw new Error(`could not update ${path} (${res.status})`)
 }
 /** Tells the owner what the automatic run did: a bell notification for every admin (fixed ids, so a repeat never doubles it) and, when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set, a Telegram message. Never throws. */
-export async function notifyOwner(env: Env, kind: 'published' | 'failed', title: string, slug: string, detail: string, now = Date.now()): Promise<void> {
+export async function notifyOwner(env: Env, kind: 'published' | 'draft' | 'failed', title: string, slug: string, detail: string, now = Date.now()): Promise<void> {
   try {
     const published = kind === 'published'
-    const message = (published ? `Article published: ${title}` : `Automatic article failed: ${detail}`).slice(0, 140)
-    const requestId = published ? `article-${slug}` : 'article-failed'
+    const draft = kind === 'draft'
+    const message = (published ? `Article published: ${title}` : draft ? `Draft ready for your review: ${title}` : `Automatic article failed: ${detail}`).slice(0, 140)
+    const requestId = published ? `article-${slug}` : draft ? `article-draft-${slug}` : 'article-failed'
     const day = new Date(now).toISOString().slice(0, 10)
     const sa = parseServiceAccount(env)
     const admins = (await listDocs(env, 'admins', [])).map((a) => a.id)
     let created = admins.length === 0
     for (const uid of admins) {
-      const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/notifications/${uid}/items?documentId=${encodeURIComponent(`${requestId}_${uid}_${published ? 'published' : day}`)}`, { method: 'POST', body: JSON.stringify({ fields: encFields({ type: 'system', requestId, fromId: 'system', message, read: false, createdAt: new Date(now) }) }) })
+      const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/notifications/${uid}/items?documentId=${encodeURIComponent(`${requestId}_${uid}_${published ? 'published' : draft ? 'draft' : day}`)}`, { method: 'POST', body: JSON.stringify({ fields: encFields({ type: 'system', requestId, fromId: 'system', message, read: false, createdAt: new Date(now) }) }) })
       if (res.ok) created = true // a 409 means this exact notification already exists
     }
     if (created && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
       const link = published && env.SITE_URL ? `\n${env.SITE_URL.replace(/\/$/, '')}/blog/${slug}` : ''
-      await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: `${published ? '✅' : '⚠️'} ${message}${link}`, disable_web_page_preview: false }) })
+      await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: `${published ? '✅' : draft ? '📝' : '⚠️'} ${message}${link}`, disable_web_page_preview: false }) })
     }
   } catch { /* the article itself is already saved; a missing notification must not undo it */ }
 }
@@ -151,7 +152,8 @@ async function publishById(env: Env, id: string, publish: boolean, now = Date.no
   if (!res.ok) throw new Error('article not found')
   const fields = ((await res.json()) as { fields?: FsFields }).fields
   const slug = fsString(fields, 'slug')
-  await patchDoc(env, `articles/${id}`, publish ? { status: 'published', publishedAt: new Date(fsTime(fields, 'publishedAt') || now), updatedAt: new Date(now) } : { status: 'draft', updatedAt: new Date(now) })
+  // Publishing is the human review step: it is recorded (who and when) and shown on the public page. Nothing the AI writes reaches the public without it.
+  await patchDoc(env, `articles/${id}`, publish ? { status: 'published', publishedAt: new Date(fsTime(fields, 'publishedAt') || now), updatedAt: new Date(now), reviewedAt: new Date(now), reviewedBy: (env.EDITOR_NAME || '').trim().slice(0, 80) } : { status: 'draft', updatedAt: new Date(now) })
   if (publish) await pingIndexNow(env, slug)
   return { slug }
 }
@@ -190,10 +192,10 @@ export async function handleGenerate(req: Request, env: Env, cors: Cors): Promis
   try {
     const ctx = await loadContext(env)
     const draft = await composeArticle(env, spec, ctx)
-    const publish = b.publish === true
-    const id = await saveDraft(env, draft, publish ? 'published' : 'draft', 'ai')
-    if (publish) await pingIndexNow(env, draft.slug)
-    return json({ id, slug: draft.slug, title: draft.title, published: publish }, 200, cors)
+    // Google's spam policy on scaled content: AI text is only acceptable when it helps people, and Google asks that AI output is fact-checked by a person before it is published.
+    // So generated articles are ALWAYS saved as drafts; `publish` in the request is ignored. A person reads the draft in the editor and publishes it there.
+    const id = await saveDraft(env, draft, 'draft', 'ai')
+    return json({ id, slug: draft.slug, title: draft.title, published: false }, 200, cors)
   } catch (e) { return fail(e, cors) }
 }
 export async function handlePublish(req: Request, env: Env, cors: Cors): Promise<Response> {
@@ -259,23 +261,19 @@ export async function runArticleJob(env: Env, now = Date.now(), opts: { force?: 
       spec = angle
     }
     const draft = await composeArticle(env, spec, ctx)
-    const similar = findSimilar(draft.title, ctx.otherTitles, 0.7).length > 0
-    const allowed = settings.mode === 'publish' || (settings.mode === 'checked' && gatePasses(checkArticle(draft, ctx.otherTitles)))
-    const publish = allowed && !similar
-    const id = await saveDraft(env, draft, publish ? 'published' : 'draft', 'ai', now)
-    if (publish) await pingIndexNow(env, draft.slug)
+    // Every automatic mode saves a DRAFT (see handleGenerate). The old "publish" and "checked" modes are still read from the settings so nothing breaks, but they no longer publish.
+    const id = await saveDraft(env, draft, 'draft', 'ai', now)
     // Move the queue on. Read it again first: the admin may have edited the list while the article was being written.
     const fresh = (await fetchSettings(env)) ?? settings
     const patch: Record<string, V> = { lastError: '', headFailures: 0 }
-    if (publish && !opts.force) Object.assign(patch, { lastPublishedTitle: draft.title, lastPublishedSlug: draft.slug, lastPublishedAt: new Date(now) })
     if (fresh.topics[0] === headLine && (head || skip > 0)) {
       const finished = head ? progress + 1 >= (head.count ?? settings.perTitle) : true
       patch.topics = fresh.topics.slice(skip + (head && finished ? 1 : 0))
       patch.headProgress = head && !finished ? progress + 1 : 0
     }
     await patchDoc(env, 'articleSettings/main', patch)
-    if (publish && !opts.force) await notifyOwner(env, 'published', draft.title, draft.slug, '', now)
-    return { ran: true, id, title: draft.title, published: publish }
+    if (!opts.force) await notifyOwner(env, 'draft', draft.title, draft.slug, '', now)
+    return { ran: true, id, title: draft.title, published: false }
   } catch (e) {
     const message = e instanceof Error ? e.message : 'failed'
     // Try again soon instead of waiting a whole interval; after 3 failures on the same title, skip it so one bad title cannot block the queue.

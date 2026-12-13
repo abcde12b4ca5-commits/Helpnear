@@ -133,19 +133,15 @@ describe('the title queue', () => {
 })
 
 describe('publish modes', () => {
-  it('draft mode never publishes; publish mode publishes; the same title as an existing article stays a draft', async () => {
-    const d = setup(base({ mode: sv('draft') })); await runArticleJob(d.env, NOW)
-    expect(field(d.world, 0, 'status')).toBe('draft')
-    const p = setup(base({ mode: sv('publish') })); await runArticleJob(p.env, NOW)
-    expect(field(p.world, 0, 'status')).toBe('published')
+  // Google: AI text must be fact-checked by a person before it is published, and many unreviewed AI pages count as scaled content abuse. So no mode publishes by itself.
+  it('every mode saves a draft: nothing the AI writes is published without a person', async () => {
+    for (const mode of ['draft', 'checked', 'publish']) {
+      const s = setup(base({ mode: sv(mode) })); await runArticleJob(s.env, NOW)
+      expect(field(s.world, 0, 'status')).toBe('draft')
+    }
+  })
+  it('a title that matches an existing article is still only a draft', async () => {
     const dup = setup(base({ mode: sv('publish') }), { existing: [{ slug: 'x-y-z', title: 'How to Choose a Lawn Mowing Service' }] }); await runArticleJob(dup.env, NOW)
     expect(field(dup.world, 0, 'status')).toBe('draft')
-  })
-  it('"publish only if the checks pass" publishes a good article and keeps a weak one as a draft', async () => {
-    const good = setup(base({ mode: sv('checked') })); await runArticleJob(good.env, NOW)
-    expect(field(good.world, 0, 'status')).toBe('published')
-    const weak = setup(base({ mode: sv('checked') }), { article: (u) => articleText('How to Choose a Lawn Mowing Service', 'lawn mowing service', 'Too short. '.repeat(60) + `\n\n(${u.length})`) })
-    await runArticleJob(weak.env, NOW)
-    expect(field(weak.world, 0, 'status')).toBe('draft')
   })
 })
