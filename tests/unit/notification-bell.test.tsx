@@ -17,7 +17,8 @@ vi.mock('../../src/lib/notifications', async (orig) => ({ ...(await orig<typeof 
 import NotificationBell from '../../src/components/NotificationBell'
 import { notificationTarget } from '../../src/lib/notifications'
 
-const n = (id: string, type: NotificationDoc['type'], requestId: string, read = false): NotificationDoc => ({ id, type, requestId, fromId: 'x', message: `message ${id}`, read, createdAt: { toMillis: () => Date.now() - 120_000 } as NotificationDoc['createdAt'] })
+const created = Date.now() - 150_000 // fixed once: re-reading the clock on every call made the "2 min" label flaky by 1 ms
+const n = (id: string, type: NotificationDoc['type'], requestId: string, read = false): NotificationDoc => ({ id, type, requestId, fromId: 'x', message: `message ${id}`, read, createdAt: { toMillis: () => created } as NotificationDoc['createdAt'] })
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null

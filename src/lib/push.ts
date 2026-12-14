@@ -94,7 +94,7 @@ async function callWorker(path: string, body: Record<string, string>): Promise<v
   if (!auth.currentUser) return
   try {
     const idToken = await auth.currentUser.getIdToken()
-    await fetch(`${API_URL}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: JSON.stringify(body) })
+    await fetch(`${API_URL}${path}`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken}` }, body: JSON.stringify(body) }) // keepalive: the alert still goes out if the person closes or leaves the page right after the action
   } catch { /* push is best-effort and never blocks the action */ }
 }
 

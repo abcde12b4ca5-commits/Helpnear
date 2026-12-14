@@ -20,7 +20,7 @@ export async function createReview(args: { requestId: string; workerId: string; 
   await setDoc(doc(db, `reviews/${args.requestId}_${args.workerId}`), { ...args, createdAt: serverTimestamp() })
   clearCache(`reviews:${args.workerId}`) // the new review must show up right away
   // the worker hears about it (best effort, after the review is saved)
-  await sendNotification({ toId: args.workerId, fromId: args.clientId, workerId: args.workerId, requestId: args.requestId, type: 'reviewed', message: `You got a new ${args.rating}-star review.` })
+  void sendNotification({ toId: args.workerId, fromId: args.clientId, workerId: args.workerId, requestId: args.requestId, type: 'reviewed', message: `You got a new ${args.rating}-star review.` })
   void notifyEvent('reviewed', args.requestId, args.workerId)
 }
 

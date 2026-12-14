@@ -104,7 +104,8 @@ interface VerifiedUser { uid: string; emailVerified: boolean }
 export async function verifyIdToken(idToken: string, projectId: string, getKey: (kid: string) => Promise<CryptoKey | null> = getFirebaseKey, now = Date.now()): Promise<VerifiedUser> {
   const p = await verifyJwt(idToken, getKey, now)
   if (p.aud !== projectId || p.iss !== `https://securetoken.google.com/${projectId}`) throw new JwtError('wrong audience or issuer')
-  if (typeof p.sub !== 'string' || !p.sub) throw new JwtError('missing subject')
+  // The uid goes straight into Firestore document paths, so refuse anything but the characters Firebase Auth generates.
+  if (typeof p.sub !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(p.sub)) throw new JwtError('missing or invalid subject')
   return { uid: p.sub, emailVerified: p.email_verified === true }
 }
 

@@ -249,35 +249,35 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
       else throw e
     } else throw e
   }
-  await sendNotification({ toId: r.clientId, fromId: workerId, workerId, requestId, type: 'claim', message: `${workerName} accepted your request: ${r.title}` })
+  void sendNotification({ toId: r.clientId, fromId: workerId, workerId, requestId, type: 'claim', message: `${workerName} accepted your request: ${r.title}` })
   void notifyEvent('accepted', requestId)
 }
 
 /** Worker changes price or scope while the job is still being agreed. Resets the client's agreement. */
 export async function editQuote(args: { requestId: string; workerId: string; clientId: string; quotedCents: number; note: string }): Promise<void> {
   await updateDoc(claimRef(args.requestId, args.workerId), { quotedCents: args.quotedCents, note: args.note, clientAgreed: false })
-  await sendNotification({ toId: args.clientId, fromId: args.workerId, workerId: args.workerId, requestId: args.requestId, type: 'claim', message: 'A worker updated the price or scope. Please review it.' })
+  void sendNotification({ toId: args.clientId, fromId: args.workerId, workerId: args.workerId, requestId: args.requestId, type: 'claim', message: 'A worker updated the price or scope. Please review it.' })
   void notifyEvent('quote_updated', args.requestId)
 }
 
 /** Client agrees to the worker's price and scope. The worker can mark the job done only after this. */
 export async function agreeClaim(c: ClaimDoc): Promise<void> {
   await updateDoc(claimRef(c.requestId, c.workerId), { clientAgreed: true })
-  await sendNotification({ toId: c.workerId, fromId: c.clientId, workerId: c.workerId, requestId: c.requestId, type: 'agreed', message: `Price agreed for: ${c.title}. You can do the work.` })
+  void sendNotification({ toId: c.workerId, fromId: c.clientId, workerId: c.workerId, requestId: c.requestId, type: 'agreed', message: `Price agreed for: ${c.title}. You can do the work.` })
   void notifyEvent('agreed', c.requestId, c.workerId)
 }
 
 /** Worker says the service was done and states the final amount. The client still has to confirm. */
 export async function markDone(c: ClaimDoc, finalCents: number): Promise<void> {
   await updateDoc(claimRef(c.requestId, c.workerId), { status: 'done', finalCents, doneAt: serverTimestamp() })
-  await sendNotification({ toId: c.clientId, fromId: c.workerId, workerId: c.workerId, requestId: c.requestId, type: 'done', message: `${c.workerName} marked the service as done: ${c.title}. Please confirm.` })
+  void sendNotification({ toId: c.clientId, fromId: c.workerId, workerId: c.workerId, requestId: c.requestId, type: 'done', message: `${c.workerName} marked the service as done: ${c.title}. Please confirm.` })
   void notifyEvent('done', c.requestId)
 }
 
 /** Client confirms the service was done. This is what counts in the worker's completed jobs and earnings. */
 export async function confirmDone(c: ClaimDoc): Promise<void> {
   await updateDoc(claimRef(c.requestId, c.workerId), { status: 'confirmed', confirmedAt: serverTimestamp() })
-  await sendNotification({ toId: c.workerId, fromId: c.clientId, workerId: c.workerId, requestId: c.requestId, type: 'confirmed', message: `The client confirmed the service: ${c.title}.` })
+  void sendNotification({ toId: c.workerId, fromId: c.clientId, workerId: c.workerId, requestId: c.requestId, type: 'confirmed', message: `The client confirmed the service: ${c.title}.` })
   void notifyEvent('confirmed', c.requestId, c.workerId)
 }
 
@@ -292,7 +292,7 @@ export async function reopenClaim(c: ClaimDoc): Promise<'reopened' | 'disputed'>
   await updateDoc(claimRef(c.requestId, c.workerId), dispute
     ? { status: 'disputed', reopenCount: next, disputeBy: 'client', disputeReason: `The client said the work was not finished ${next} times.`, disputedAt: serverTimestamp() }
     : { status: 'accepted', reopenCount: next })
-  await sendNotification({
+  void sendNotification({
     toId: c.workerId, fromId: c.clientId, workerId: c.workerId, requestId: c.requestId, type: 'reopened',
     message: dispute ? `This job is now under admin review: ${c.title}.` : `The client says the work is not finished: ${c.title}.`,
   })
@@ -306,7 +306,7 @@ export async function openDispute(c: ClaimDoc, by: 'worker' | 'client', reason: 
   await updateDoc(claimRef(c.requestId, c.workerId), { status: 'disputed', disputeBy: by, disputeReason: reason, disputedAt: serverTimestamp() })
   void notifyAdmin('dispute', c.requestId, c.workerId)
   const toWorker = by === 'client'
-  await sendNotification({
+  void sendNotification({
     toId: toWorker ? c.workerId : c.clientId, fromId: toWorker ? c.clientId : c.workerId, workerId: c.workerId, requestId: c.requestId,
     type: 'reopened', message: `The ${by} asked an admin to review: ${c.title}.`,
   })
@@ -336,7 +336,7 @@ export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: 
     }
   })
   const toWorker = by === 'client'
-  await sendNotification({
+  void sendNotification({
     toId: toWorker ? c.workerId : c.clientId, fromId: toWorker ? c.clientId : c.workerId, workerId: c.workerId, requestId: c.requestId,
     type: toWorker ? 'cancelled_by_client' : 'cancelled_by_worker', message: noShow ? `The client reported that you did not show up: ${c.title}.` : `The ${by} cancelled: ${c.title}.`,
   })

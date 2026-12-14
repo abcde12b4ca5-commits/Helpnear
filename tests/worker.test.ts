@@ -46,6 +46,9 @@ describe('verifyIdToken', () => {
     await expect(verifyIdToken(await idToken({ iss: 'https://evil.example' }), 'proj', getKey)).rejects.toThrow()
     await expect(verifyIdToken(await idToken({ sub: '' }), 'proj', getKey)).rejects.toThrow()
   })
+  it('rejects a subject that could escape a Firestore document path', async () => {
+    for (const sub of ['a/b', 'a?x=1', '../admins/x', 'a b', 'x'.repeat(129)]) await expect(verifyIdToken(await idToken({ sub }), 'proj', getKey)).rejects.toThrow()
+  })
 })
 
 const env = (): Env => ({
