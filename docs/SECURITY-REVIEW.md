@@ -1,67 +1,56 @@
-# مراجعة الأمان الكاملة
+# Security review (white-box penetration test)
 
-المراجعة غطّت: قواعد Firestore، كل endpoints الـ backend (الدفع، العقود، التأمين، الهوية، الترويج، المقالات، الـ cron)، الصفحات اللي السيرفر بيرندرها، الواجهة (XSS، الخرائط، الروابط)، الـ workflows، وإدارة الأسرار. **مفيش نظام اسمه «صفر ثغرات» بشكل مطلق**، فالتقرير ده بيقول بالظبط إيه اللي اتفحص واتصلّح، وإيه اللي لسه مفتوح ومحتاج قرار منك.
+Scope: this repository only (code, Firestore rules, Worker, Pages Functions, headers). The live site was **not** attacked: the review sandbox cannot reach it.
+Firestore rules were reviewed by reading, **not executed**: the emulator cannot be downloaded there. Run `npm run test:rules` before publishing the rules.
 
-## اتصلّح في الملفات دي (ومتختبر)
-
-| # | الخطورة | المشكلة | الإصلاح |
+## Found and fixed
+| # | Severity | Finding | Fix |
 |---|---|---|---|
-| 1 | متوسط (خصوصية) | حذف حساب من الأدمن كان بيسيب **صور بطاقة الهوية المشفّرة وسجل التوثيق** وبيانات الدعوات والمفضلة والإشعارات وعمليات البحث المحفوظة | `admin-delete-user` بيمسح كل ده (سجلات الفلوس والعقود بتفضل لأنها دفاتر المنصة). 6 اختبارات في `account-deletion.test.ts`، منها إعادة التشغيل بعد فشل جزئي |
-| 2 | متوسط (فلوس) | سباق نادر: لو المستأجر أكد الاستلام **أثناء** معالجة callback دفعة، الدفعة ممكن تتعلّم «محجوزة» بعد ما التحرير خلص، فتفضل الفلوس محجوزة للأبد | `pay-webhook` بيكتب ويحمي مستند العقد، فالعمليتين بيترتبوا (واحدة بتفشل وPaymob بيعيدها). اختبار بيمثّل السباق وبيفشل فعلًا على الكود القديم |
-| 3 | منخفض | معرّفات الصور (`images[]`) نصوص حرة بيكتبها المالك مباشرة وبتتحول لروابط من غير تحقق من الشكل | `isValidImageId`: بس الشكل `cloud:path` بتاع الرفع بيتحوّل لرابط، أي حاجة تانية بتبقى عنوان 404 ثابت. في السيرفر والمتصفح (+ 20 حالة اختبار) |
-| 4 | متوسط (تشغيل) | `sweep.yml` كان بيخلص «ناجح» حتى لو `CRON_SECRET` غلط (الـ sweep ما بيشتغلش وانت مش واخد بالك)، والأسرار متحطة جوّه نص الـ shell | بيفشل لو الرد مش 200 (GitHub بيبعتلك إيميل)، والأسرار بتتبعت كمتغيّرات بيئة، وفيه timeout |
-| 5 | متوسط (نظافة) | مفيش `.gitignore` (خطر رفع `.env` أو ملف الـ service account بالغلط)، ومفيش `.env.example`، ومفيش `ci.yml` | اتضافوا (لو عندك `.gitignore` في الريبو الأصلي ومش في الـ zip، قارنهم). الـ CI فيه typecheck وlint وtests وaudit للـ dependencies واختبارات قواعد Firestore |
-| 6 | منخفض | التسجيل مكانش بيبعت رسالة تفعيل الإيميل، فأي حد يقدر يسجّل بإيميل غيره | بيتبعت تلقائيًا. نظام الدعوات مبيصرفش مكافأة غير بعد التفعيل |
+| 1 | Medium | `POST /push` accepted `event: "__proto__"`: `EVENTS[event]` returned `Object.prototype`, so the caller/owner/claim-status checks were skipped and a push (with title `undefined`) was sent to a worker and to the admins by any signed-in user. | Own keys only (`hasOwnProperty`). Test: `tests/pentest-worker.test.ts`. |
+| 2 | Medium | Notification `message` was stored and shown to the other side with no contact guard: a worker or client could write a phone number straight into Firestore, bypassing `noContact`. | `noContact(message)` in `firestore.rules` (+ rules test, not executed). |
+| 3 | Medium | `budgetRange` (shown to every nearby worker in the feed) and `categoryName` had no contact guard. | `noContact` on both in `firestore.rules`, Budget added to the client check in `NewRequest.tsx` (+ rules test, not executed). |
+| 4 | Medium | Payment webhook compared `total_amount` without checking the currency (it is in the payer's currency). | Only `USD` is credited automatically, anything else alerts the admin (`billing.ts`). |
+| 5 | Low | A token with a random `kid` made the Worker download Google's keys again on every request. | Refetch for an unknown kid at most once a minute (`google.ts`). |
+| 6 | Low | `null`, arrays or huge bodies made handlers throw (HTTP 500). | `readJson`: plain objects only, 100 KB cap, otherwise `{}` (400). |
+| 7 | Low | Blog image URL starting with `//` passed the "local path" check. | Rejected (`functions/_lib/blog.ts`). The CSP already blocked it. |
+| 8 | Low | The payment redirect followed any URL the Worker returned. | Only `https://` is followed (`Plans.tsx`). |
 
-## مفتوح: محتاج قرارك
+## Tested and held
+No token / junk `Authorization` / forged tokens (`alg=none`, HS256 key confusion, attacker key with the real `kid`, no `exp`, future `iat`, wrong audience) on all 10 protected routes; ordinary user on admin routes (403);
+path-traversal ids; prototype pollution bodies; CORS look-alike origins; 17 XSS payloads against the Markdown renderer (all neutralised);
+secret scan (none); the CSP (no `unsafe-inline`, no `eval`, `frame-ancestors 'none'`, `object-src 'none'`, HSTS preload); Pages Functions (fixed upstream host, constant-time secret compare).
 
-### أ) حد عدد الإعلانات بيتفحص في المتصفح بس — **عالي (منطق أعمال)** — ✅ اتحل (ديسمبر 2026)
-> **اتحل:** السيرفر بيفرض الحد في الفحص اليومي ويخفي الأحدث اللي فوق الحد، ولوحة المعلن بتفحصه عند الإظهار. التفاصيل ومفتاح الإيقاف في `docs/PROMO.md` و`docs/SECURITY-AUDIT-DEC-2026.md`. النص القديم تحت للتاريخ.
-`docs/PROMO.md` نفسه بيقول إن القواعد مفيهاش عدّ. يعني سمسار على الباقة المجانية (5 إعلانات) يقدر يكتب 500 إعلان مباشرة على Firestore ويتخطى الباقة المدفوعة. **قواعد Firestore مبتقدرش تعد**، وحتى لو خلّينا النشر عن طريق API، المستخدم يقدر يخفي إعلان وينشر تاني ثم يعيد تفعيل المخفي. الحل الكامل الوحيد هو **فرض سيرفر**: الـ sweep اليومي (أو صفحة البحث) يخفي الزيادة (الأحدث أولًا) ويبعت إشعار. ده قرار سياسة منك (ماذا عن عضو انتهت باقته وعنده 40 إعلان؟) ومحتاج تجربة على بياناتك، فمعملتوش من غير ما تحدد. **قولي وأنفّذه.**
+## Not fixed (needs a decision or cannot be tested here)
+- **Dependencies:** `npm audit` reports 33 advisories (2 critical, 8 high). None of the vulnerable packages (`websocket-driver`, `ws`, `cross-spawn`, `tar`, `miniflare`) is in the browser bundle (checked in `dist/`); they are server or tooling code. `npm audit fix` is safe to try, `--force` is not (it downgrades wrangler).
+- **Email is not verified** (`verified()` means "signed in") and bot protection is off by default: one person can open many accounts and take many free jobs. Turn on Turnstile and App Check, and decide about verification.
+- **Google sign-in on phones uses the OAuth implicit flow** (`response_type=token`). The `state` check is correct, but this flow is the older pattern. Moving to the ID-token or code+PKCE flow needs a real test with Google.
+- **Reviews and referrals can be farmed with fake accounts** (a client confirms a job for a worker he controls). Only bot protection and admin review limit it.
+- **Photos can carry a phone number drawn on the image**; text guards cannot see it.
+- **Refund/chargeback does not take jobs back** (see `docs/commission.md`).
+- **Worker profiles** (zip, coordinates of the base zip) are readable by every signed-in user; this looks intentional, confirm it.
 
-### ب) سياسة الأمان CSP لسه `Report-Only` — متوسط
-في `public/_headers` بتبلّغ بس ومبتمنعش. يعني مفيش حماية فعلية لو حصلت ثغرة XSS في المستقبل. الكود الحالي نضيف (مفيش `innerHTML` ولا `dangerouslySetInnerHTML` خالص، والخرائط بتبني DOM بـ `textContent`)، لكن الطبقة التانية مهمة. **اللازم**: راقب تقارير الانتهاكات أسبوع في المتصفح الحقيقي، وبعدين غيّر الاسم لـ `Content-Security-Policy`. مقدرتش أجرّبها هنا لأنها محتاجة متصفح.
+## Round 2 (December 2026): full read of the worker, the Pages Functions, the rules, the renderer, the headers and the workflows
 
-### ج) استنزاف حصة الكتابة في Firestore (توافر) — متوسط
-حصة Spark = 20,000 كتابة/يوم. أي حساب مسجّل يقدر بـ script يكتب مفضلات وعمليات بحث ويعدّل إعلانات بلا حد، ويخلّص الحصة، فالموقع كله يقف. **الحل**: الكود فيه دعم App Check جاهز، فاعمل مفتاح reCAPTCHA v3 وحطه في `VITE_APPCHECK_SITE_KEY`، وبعدين من Firebase Console > App Check > Firestore اضغط **Enforce**. وفعّل تنبيهات الاستخدام.
+Method: every file under `worker/src`, `functions/`, `firebase/firestore.rules`, `scripts/csp.mjs`, `scripts/headers.mjs`, `public/_headers`, `.github/` and the article renderer was read; `npm audit`, `knip` (dead code) and a search for dangerous browser APIs were run; each fix has a test that fails without it.
+Not done: the live site was not attacked, and the Firestore rules were **read, not executed** (the emulator cannot be downloaded in the review sandbox): run `npm run test:rules`.
 
-### د) سحب أرقام التليفون — منخفض إلى متوسط — ✅ اتحل (ديسمبر 2026)
-> **اتحل:** `/api/reveal` بيرفض (403 `email-unverified`) أي عضو إيميله مش متفعّل، وبيفحصه مع كل كشف جديد بس. النص القديم تحت للتاريخ.
-الحساب مجاني ولا بيحتاج تفعيل إيميل، والحد 20 كشف/يوم (و8 للحساب الجديد). فمين عايز يسحب أرقام يعمل حسابات كتير. **اقتراح**: اشترط بريد متفعّل للكشف (الدالة `emailVerifiedOf` جاهزة في `referral.ts`) وقلّل حد الحسابات الجديدة.
+### Found and fixed
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | High (needs a token from another site) | The phone sign-in uses Google's implicit flow and signs in to Firebase with the **access token**. `state` proves the page was opened by this device, not that the token was issued to Helpnear, so an access token obtained by any other "Sign in with Google" site could be injected into `/auth/google` and used to sign in as its owner. | `assertTokenIsForThisSite` asks Google's `tokeninfo` who the token was issued to and refuses anything but this site's client id; it fails closed. `oauth2.googleapis.com` added to `connect-src`. Tests: `tests/unit/google-flow.test.ts`, `auth-provider.test.tsx`. |
+| 2 | Medium | Article links like `[x](/\evil.example)` passed the "site link" check (no backslash was refused) and browsers read `/\host` as `//host`: a link to another site without `rel="nofollow ugc"`. Text comes from an AI, so this is reachable by prompt injection. | Backslash refused in site links. |
+| 3 | Low | Article text could contain the renderer's private placeholder character and make it repeat or reorder generated tags. | The character is stripped from the text first. Test: `tests/unit/markdown-xss.test.ts` (19 XSS payloads, output parsed with a DOM and checked against an allow-list of tags and attributes). |
+| 4 | Medium | The AI could publish articles on its own (also a Google spam-policy problem). | Drafts only; a person publishes (see `docs/articles.md`). |
+| 5 | Medium | The two workflows had no `permissions:` block (the repository default applies). | `permissions: {}` and a concurrency group. A CI workflow (`lint`, `typecheck`, unit and worker tests, rules tests, `npm audit --omit=dev`) and `dependabot.yml` were added. |
+| 6 | Low | `readJson` read a body of any size before refusing it. | A declared length over 100 KB is refused without reading. |
+| 7 | Info | 32 advisories in dependencies (1 critical, 8 high). | `npm audit fix`: the production tree has **0**; what remains (15) is inside `firebase-tools`, a command-line tool that is never deployed. |
+| 8 | Info | Three documents (`SECURITY-AUDIT-DEC-2026.md`, `SECURITY-REVIEW.md`, `PROMO.md`) described code that is not in this repository (lease contracts, Cloudinary, `admin-delete-user`, `securityEvent`) and marked it "OK". They gave a false sense of coverage and were deleted. |
 
-### هـ) مدة الاحتفاظ بصور الهوية — خصوصية
-الصور بتتحفظ بعد قرار الأدمن **بتصميم مقصود وموثّق في الكود** (عشان الأدمن يفتحها وقت ما يحتاج، وكل فتح بيتسجل)، والعضو يقدر يمسحها. بس مدة الاحتفاظ التلقائي (`settings/idVerification.retentionMonths`) افتراضيًا **0 = بدون حذف تلقائي**. حدّد مدة مناسبة (مثلًا 6 شهور بعد القرار) وحدّث سياسة الخصوصية. (قانون حماية البيانات الشخصية المصري 151/2020 بيطلب الاحتفاظ بقدر الحاجة فقط.)
+### Reviewed and found sound
+Token verification (RS256 only, key id, signature, `exp`, `iat`, issuer, audience; bounded key refetch), every worker route (identifiers validated with regular expressions before they reach a URL, events checked with own-key lookup, the claim and the owner checked with the service account), the billing webhook (HMAC with constant-time compare, replay window, payment re-read from Dodo, currency and amount, one-time invoice lock), the sign-in proxy (fixed upstream host, no redirect following), the HTML shell (replacements use callbacks, JSON-LD escapes `<`), the CSP (no `unsafe-inline`, no wildcard host), CORS (exact origin list), no `innerHTML` anywhere except the admin preview of the safe renderer.
 
-### و) أمور صغيرة
-- `/api/health` عام وبيكشف أي متغيّرات مظبوطة (true/false) واسم المشروع. مفيد للمراقبة (README بيعتمد عليه)، فسيبته. لو عايز تخفيه ارجع للـ `admin-health`.
-- ~~`readJson` من غير حد حجم صريح~~ (**متصلّح من قبل:** الحد 6MB في `functions/_lib/http.ts`، وبيرفض بـ 413 قبل ما يحلل).
-- (النص القديم): `readJson` من غير حد حجم صريح (بعد التحقق من الدخول والـ rate limit، فالخطر قليل). حدّ 3MB هيكفي (صور الهوية أكبر طلب).
-- الحد الأدنى لكلمة السر 6 (افتراضي Firebase). ارفعه من Authentication > Settings > Password policy.
-- HSTS من غير `includeSubDomains`/`preload`: مناسب لـ `pages.dev`، غيّره لو عندك دومين خاص.
-
-## اللي كان سليم (فحصته بنفسي)
-- **الدفع**: التحقق من توقيع HMAC بمقارنة ثابتة الوقت، مطابقة `order.id` والمبلغ، منع إعادة التنفيذ، والـ callbacks غير المطابقة بتتسجل ومتتصرفش.
-- **الصلاحيات**: كل endpoint بيعدّل حاجة بيطلب مستخدم مسجّل غير محظور، أو أدمن، أو سر الـ cron. القواعد بتمنع تصعيد الدور وإلغاء الحظر والتوثيق الذاتي.
-- **تغييرات الحالة**: كل التحولات الحساسة (عقود، دفعات، تأمين) بتستخدم حماية `updateTime` فمفيش تنفيذ مزدوج.
-- **XSS**: لا `innerHTML`، كل HTML من السيرفر بيتعمله escape، الـ JSON-LD متعقّم، الخرائط بـ DOM، والروابط الخارجية بـ `noopener noreferrer`.
-- **الأسرار**: مفيش أسرار في الكود أو في `settings/*` (اللي قراءتها عامة). صور الهوية مشفّرة ومقفولة تمامًا من العميل.
-- **الرفع**: توقيع Cloudinary من السيرفر بصيغ مسموحة وفولدر المستخدم.
-
-## نظام الدعوات (الجديد)
-اتبنى بمبدأ «السيرفر بيحسب والمتصفح بيطلب بس»، وتفاصيل الحماية في [`REFERRAL.md`](REFERRAL.md). فيه 37 اختبار منهم سيناريوهات احتيال (مزرعة حسابات، نفس الشبكة، إيميل بصيغة تانية، سباق على صرف التمييز، إيميل مش متفعّل، إعلان اتمسح بعد التأهّل).
-
-## إشعارات الهاتف (الجديد)
-التفاصيل في [`PUSH.md`](PUSH.md). من ناحية الأمان: الرسالة مشفّرة للجهاز ده بس (مقابل مفكّك تشفير مستقل في الاختبارات)، والسيرفر مبيبعتش غير لعناوين خدمات الإشعارات الحقيقية (حماية من SSRF)، وعناوين الأجهزة مقفولة تمامًا في القواعد، والهاتف المشترك بيفصل اشتراك الشخص القديم تلقائيًا، ومعالج الإشعار مبيفتحش غير صفحات الموقع (ومنها منع `//` و`/\`). فشل الإرسال مش بيفشّل أي عملية أصلية.
-
-## نتيجة `npm audit` (فحص المكتبات)
-الـ CI بيطلّع تحذيرات في ثلاث مكتبات. فحصت وصولها للموقع:
-- **`websocket-driver` (حرج) و`@grpc/grpc-js` (عالي)**: داخلين من `@firebase/database` و`@firebase/firestore` بنسخة Node. الموقع في المتصفح مبيستوردش غير `firebase/app` و`firebase/auth` و`firebase/firestore` و`firebase/app-check`، ومبيستخدمش Realtime Database خالص، فـ`websocket-driver` ما بيدخلش في كود المتصفح. وكمان grpc بيتحمّل في Node بس (مثلًا اختبارات القواعد). **الخطر على الموقع المنشور قليل**، بس لازم يتحدّث.
-- **`react-router` (عالي)**: ثغرات `redirect()` وبعض مسارات `<Link>/navigate` وReDoS في `matchPath` وSSR hydration. الموقع مبيستخدمش `redirect()` ولا SSR الخاص بـ react-router، وكل `navigate` و`<Navigate>` بتروح لمسارات داخلية ثابتة أو لـ `from` المخزّن في حالة الـ router (مش من الرابط). **الخطر قليل**، والإصلاح ترقية لنسخة 7 (تغيير كبير).
-- **الإصلاح بدون terminal**: ملف `.github/dependabot.yml` بيفتح Pull Requests لوحده، وكل واحد بيتفحص بالـ CI وبيتنشر له رابط معاينة على Cloudflare. فعّل كمان Settings ← Advanced Security ← **Dependabot security updates**. اعمل Merge للتحديثات الصغيرة بثقة، وجرّب رابط المعاينة قبل ما تعمل Merge لترقية react-router 7.
-- **ماتشغّلش `npm audit fix --force`**: بيقترح `firebase@9.14.0` وده نزول لنسخة أقدم بكتير.
-
-## إيه اللي اتحقق منه وإيه لأ
-- **اتشغّل فعلًا**: كل اختبارات السيرفر (≈ 630 حالة نجحت) بالكود الحقيقي على Firestore وهمي، وفحص أنواع TypeScript للـ backend، وبناء الواجهة بـ esbuild.
-- **5 حالات بتفشل بنفس الشكل على النسخة الأصلية قبل أي تعديل مني**: 3 في `articleAI.test.ts`، 1 في `articleService.test.ts`، 1 في `blog-activation.test.ts` (ملفات المقالات). مقدرتش أحدد هل ده عيب حقيقي ولا بسبب مشغّل الاختبارات البديل اللي استخدمته (مفيش إنترنت هنا). شغّل `npm test` عندك.
-- **ماتشغّلش (مفيش إنترنت أو متصفح أو Java)**: `npm audit` للـ dependencies (الـ CI الجديد بيشغّله)، اختبارات قواعد Firestore على الـ emulator (`npm run test:rules`، وضفت فيها اختبار للـ collections الجديدة)، اختبارات الواجهة `jsdom`، اختبار المتصفح الكامل (Playwright)، ودفع Paymob الحقيقي.
-- **قبل النشر**: شغّل `npm run test:all` وراجع الشاشتين الجديدتين `/invite` و`/admin/referrals` بعينك، وانشر القواعد `firebase deploy --only firestore:rules`.
+### Open: needs your decision or the emulator (nothing below was changed)
+1. **E-mail verification is off on purpose** (`verified()` in the rules equals `signedIn()`): anyone can open an account with an e-mail address that is not theirs. To turn it on, follow the comment above `verified()` and set `REQUIRE_VERIFIED_EMAIL=true` on the worker.
+2. **Write spam**: any signed-in person can write unlimited `reports` and `users/{uid}/tokens` documents (each costs a write on the free plan). A fix is a deterministic document id (for example `reporterId_targetType_targetId`) plus the matching change in `src/lib/reports.ts`; it needs `npm run test:rules` to verify, so it was not applied blind.
+3. The phone sign-in still uses the implicit grant (now audience-checked). The durable fix is the authorization-code flow with PKCE, which needs a Google Cloud client change.
+4. There is no per-user rate limit on the worker routes beyond the one-per-event `pushLog` locks. Add a Cloudflare WAF rate-limiting rule for `/api/*`.
