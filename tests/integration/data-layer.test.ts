@@ -71,12 +71,14 @@ const accept = (w: string, requestId: string, quotedCents = 12000, note = 'Two h
 const claimOf = async (requestId: string, w: string) => (await raw<ClaimDoc>(`requests/${requestId}/claims/${w}`))!
 
 describe('posting a request (createRequests)', () => {
-  it('writes the request, the private contact and the cooldown record, with the right matchKey', async () => {
+  it('writes the request, the private exact location and the cooldown record, with the right matchKey', async () => {
     as('client1')
     const [id] = await createRequests(input())
     const req = await raw<Record<string, unknown>>(`requests/${id}`)
     expect(req).toMatchObject({ clientId: 'client1', status: 'open', claimsCount: 0, workersNeeded: 2, matchKey: `cleaning|${CELL}`, promoted: false, groupSize: 1 })
-    expect(await raw(`requests/${id}/private/contact`)).toMatchObject({ phone: '5551234567' })
+    // The exact address lives in a private document (the old private/contact phone document no longer exists).
+    expect(await raw(`requests/${id}/private/location`)).toMatchObject({ addressDetails: '12 Oak Street, apartment 4', landmark: 'Blue gate next to the pharmacy', pinLat: LAT, pinLng: LNG })
+    expect(await raw(`requests/${id}/private/contact`)).toBeUndefined()
     expect(await raw('rate/client1')).toMatchObject({ groupId: id.split('-')[0] })
   })
 
