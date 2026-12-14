@@ -1,3 +1,0 @@
-# Leave empty until you start the `gcp` profile (docker compose --profile gcp up -d), then uncomment:
-# - targets: ["stackdriver-exporter:9255"]
-[]
