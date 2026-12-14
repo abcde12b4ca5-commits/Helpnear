@@ -8,7 +8,8 @@ import { Timestamp, doc, getDoc, setDoc } from 'firebase/firestore'
 
 // The data layer imports `db` from ./firebase. Point it at whichever signed-in user the test is acting as.
 const state = vi.hoisted(() => ({ db: null as unknown }))
-vi.mock('../../src/lib/firebase', () => ({ get db() { return state.db }, auth: { currentUser: null }, app: {}, WORKER_URL: '' }))
+// Keep this list in step with the exports of src/lib/firebase.ts (tests/unit/repo-hygiene.test.ts fails when one is missing).
+vi.mock('../../src/lib/firebase', () => ({ get db() { return state.db }, auth: { currentUser: null }, app: {}, WORKER_URL: '', API_URL: '', ensureAppCheck: () => {} }))
 
 import { clearCache } from '../../src/lib/cache'
 import { cellsCovering, encodeGeohash, matchKeysFor } from '../../src/lib/geo'

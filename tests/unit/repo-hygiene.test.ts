@@ -43,6 +43,13 @@ describe('repository hygiene', () => {
     expect([...used].filter((v) => !example.includes(v)).sort()).toEqual([])
   })
 
+  it('keeps the integration-test mock of src/lib/firebase.ts complete (a missing export only shows up on the emulator, in CI)', () => {
+    const real = [...readFileSync('src/lib/firebase.ts', 'utf8').matchAll(/export\s+(?:async\s+)?(?:const|let|function|class)\s+([A-Za-z0-9_]+)/g)].map((m) => m[1])
+    const test = readFileSync('tests/integration/data-layer.test.ts', 'utf8')
+    const mock = test.slice(test.indexOf("vi.mock('../../src/lib/firebase'"), test.indexOf('\n', test.indexOf("vi.mock('../../src/lib/firebase'")))
+    expect(real.filter((n) => !new RegExp(`\\b${n}\\b`).test(mock))).toEqual([])
+  })
+
   it('has the config files the documentation relies on', () => {
     for (const f of ['.gitignore', '.env.example', '.firebaserc', '.github/workflows/ci.yml', 'firebase/firestore.rules', 'firebase/firestore.indexes.json']) expect(existsSync(f), f).toBe(true)
   })
