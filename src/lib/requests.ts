@@ -214,7 +214,13 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
   const attempt = async (counting: boolean, config: Awaited<ReturnType<typeof getAppConfig>>): Promise<void> => {
     await runTransaction(db, async (tx) => {
       const reqRef = doc(db, `requests/${requestId}`)
-      const [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(requestId, workerId))])
+      let reqSnap, cSnap
+      try { [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(requestId, workerId))]) } catch (e) {
+        // The rules let a worker read a request only while it is open (or once they have answered it), so a request that was just filled, cancelled or expired is refused here.
+        // Say that, instead of the generic "Not allowed. Wait a minute between posts" that a permission error would turn into.
+        if ((e as { code?: string }).code === 'permission-denied') throw new Error('This request is no longer open.', { cause: e })
+        throw e
+      }
       if (!reqSnap.exists()) throw new Error('This request no longer exists.')
       r = reqSnap.data() as RequestDoc
       if (cSnap.exists()) throw new Error('You already responded to this request.')

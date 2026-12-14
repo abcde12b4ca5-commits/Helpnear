@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { Timestamp, doc, getDoc, setDoc } from 'firebase/firestore'
+import { Timestamp, doc, getDoc, setDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore'
 
 // The data layer imports `db` from ./firebase. Point it at whichever signed-in user the test is acting as.
 const state = vi.hoisted(() => ({ db: null as unknown }))
@@ -22,7 +22,10 @@ import { listNotifications } from '../../src/lib/notifications'
 import type { ClaimDoc, WorkerDoc } from '../../src/lib/types'
 
 let env: RulesTestEnvironment
-const as = (uid: string, verified = true) => { state.db = env.authenticatedContext(uid, { email: `${uid}@example.com`, email_verified: verified }).firestore() }
+const dbs: Firestore[] = []
+const as = (uid: string, verified = true) => { state.db = env.authenticatedContext(uid, { email: `${uid}@example.com`, email_verified: verified }).firestore(); dbs.push(state.db as Firestore) }
+// The app sends in-app notifications in the background (it does not make the button wait), so a test that reads them must first wait for those writes to land.
+const settle = () => Promise.all(dbs.map((d) => waitForPendingWrites(d)))
 const raw = async <T>(path: string) => { let d: T | undefined; await env.withSecurityRulesDisabled(async (c) => { d = (await getDoc(doc(c.firestore(), path))).data() as T }); return d }
 
 // Houston, TX
@@ -186,6 +189,7 @@ describe('full job lifecycle (accept, agree, done, confirm)', () => {
     as('w1'); expect(await getWorkerStats('w1')).toMatchObject({ completed: 1, totalCents: 14500, active: 0, waitingConfirmation: 0 })
     as('client1'); expect(await getClientStats('client1')).toMatchObject({ completed: 1, totalCents: 14500, requests: 1 })
 
+    await settle()
     as('client1'); const toClient = await listNotifications('client1')
     expect(toClient.map((n) => n.type)).toEqual(expect.arrayContaining(['claim', 'done']))
     as('w1'); const toWorker = await listNotifications('w1')
