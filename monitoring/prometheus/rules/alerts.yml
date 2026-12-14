@@ -1,0 +1,150 @@
+groups:
+  # ------------------------------------------------------------------ heartbeat
+  - name: meta
+    rules:
+      # Always firing. Alertmanager sends it to the "null" receiver; if you add a dead-man's-switch service later, point it here.
+      - alert: Watchdog
+        expr: vector(1)
+        labels: { severity: none }
+        annotations: { summary: "Alerting pipeline heartbeat" }
+
+  # ------------------------------------------------------------------ website
+  - name: website
+    rules:
+      - alert: SiteDown
+        expr: probe_success{job="blackbox_static"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} is DOWN"
+          description: "The probe from the monitoring server has failed for 2 minutes (no answer, a non-2xx status or a TLS problem). Check Cloudflare Pages status and the latest deploy."
+      - alert: DynamicPageDown
+        expr: probe_success{job="blackbox_dynamic"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} (Pages Function) is failing"
+          description: "The page has failed for 5 minutes. /blog is rendered by a Pages Function reading Firestore: check Firestore quota and the function logs."
+      - alert: SiteSlow
+        expr: probe_duration_seconds{job=~"blackbox_.*"} > 3
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }} answers slowly"
+          description: "The full request has taken {{ $value | humanizeDuration }} for 10 minutes."
+      - alert: SSLCertExpiresSoon
+        expr: (probe_ssl_earliest_cert_expiry{job=~"blackbox_.*"} - time()) < 14 * 24 * 3600
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "TLS certificate of {{ $labels.instance }} expires in {{ $value | humanizeDuration }}"
+      - alert: SSLCertExpiresVerySoon
+        expr: (probe_ssl_earliest_cert_expiry{job=~"blackbox_.*"} - time()) < 3 * 24 * 3600
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "TLS certificate of {{ $labels.instance }} expires in {{ $value | humanizeDuration }}"
+
+  # ------------------------------------------------------------------ server
+  - name: host
+    rules:
+      - alert: HostHighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "CPU above 85% on {{ $labels.instance }}", description: "Current value {{ $value | printf \"%.0f\" }}%." }
+      - alert: HostCriticalCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 95
+        for: 15m
+        labels: { severity: critical }
+        annotations: { summary: "CPU above 95% on {{ $labels.instance }} for 15 minutes" }
+      - alert: HostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100 < 10
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Less than 10% memory available on {{ $labels.instance }}", description: "Available: {{ $value | printf \"%.1f\" }}%." }
+      - alert: HostCriticalMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100 < 4
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Less than 4% memory available on {{ $labels.instance }}" }
+      - alert: HostDiskSpaceLow
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} * 100) < 15
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Disk {{ $labels.mountpoint }} is more than 85% full", description: "{{ $value | printf \"%.1f\" }}% free." }
+      - alert: HostDiskSpaceCritical
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} * 100) < 5
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Disk {{ $labels.mountpoint }} is more than 95% full" }
+      - alert: HostDiskWillFillIn24h
+        expr: predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}[6h], 24 * 3600) < 0 and node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 0.4
+        for: 30m
+        labels: { severity: warning }
+        annotations: { summary: "Disk {{ $labels.mountpoint }} is predicted to fill up within 24 hours" }
+
+  # ------------------------------------------------------------------ Docker containers
+  - name: containers
+    rules:
+      - alert: ContainerHighMemory
+        expr: (container_memory_working_set_bytes{container_label_com_docker_compose_service!=""} / (container_spec_memory_limit_bytes{container_label_com_docker_compose_service!=""} > 0)) * 100 > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Container {{ $labels.container_label_com_docker_compose_service }} uses more than 90% of its memory limit" }
+      - alert: ContainerHighCPU
+        expr: sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service!=""}[5m])) > 0.9
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "Container {{ $labels.container_label_com_docker_compose_service }} has used almost a full CPU core for 15 minutes" }
+      - alert: ContainerRestarting
+        expr: changes(container_start_time_seconds{container_label_com_docker_compose_service!=""}[15m]) > 2
+        labels: { severity: warning }
+        annotations: { summary: "Container {{ $labels.container_label_com_docker_compose_service }} restarted more than twice in 15 minutes" }
+
+  # ------------------------------------------------------------------ the monitoring stack watching itself
+  - name: monitoring
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Monitoring target {{ $labels.job }} ({{ $labels.instance }}) is not answering"
+          description: "While this lasts, the data for this job is missing."
+      - alert: PrometheusRuleFailures
+        expr: increase(prometheus_rule_evaluation_failures_total[10m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Prometheus failed to evaluate some alert rules" }
+      - alert: AlertmanagerNotificationsFailing
+        expr: sum by (integration) (increase(alertmanager_notifications_failed_total[10m])) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Alertmanager cannot send {{ $labels.integration }} notifications"
+          description: "Check the SMTP host, user and password in alertmanager/alertmanager.yml and secrets/smtp_password. Alerts are NOT reaching you while this lasts."
+      - alert: LogsBeingDropped
+        expr: sum(increase(loki_write_dropped_entries_total[10m])) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Alloy is dropping log lines (Loki rejected or could not receive them)" }
+
+  # ------------------------------------------------------------------ Firestore and Workers (need the optional `gcp` / `cloudflare` profiles; without them these rules simply never fire)
+  - name: backend
+    rules:
+      # Firebase Spark plan daily limits (my understanding: 50,000 reads, 20,000 writes, 20,000 deletes per day; confirm on the Firebase pricing page and edit the numbers).
+      - alert: FirestoreReadsNearDailyQuota
+        expr: sum(increase({__name__=~"stackdriver_.*firestore.*document_read_count"}[24h])) > 40000
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Firestore reads in the last 24 hours passed 40,000 (Spark limit is 50,000 a day)", description: "{{ $value | printf \"%.0f\" }} reads. The blog and the app stop working when the quota is exhausted." }
+      - alert: FirestoreWritesNearDailyQuota
+        expr: sum(increase({__name__=~"stackdriver_.*firestore.*document_write_count"}[24h])) > 16000
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Firestore writes in the last 24 hours passed 16,000 (Spark limit is 20,000 a day)" }
+      - alert: WorkerErrorRateHigh
+        expr: sum by (script_name) (increase(cloudflare_worker_errors_count[10m])) / clamp_min(sum by (script_name) (increase(cloudflare_worker_requests_count[10m])), 1) > 0.05 and sum by (script_name) (increase(cloudflare_worker_requests_count[10m])) > 20
+        for: 10m
+        labels: { severity: critical }
+        annotations: { summary: "More than 5% of the requests to Worker {{ $labels.script_name }} fail", description: "Error rate {{ $value | humanizePercentage }}." }

@@ -1,0 +1,63 @@
+# Alertmanager. Alertmanager cannot read environment variables, so the values that are not secret are written here:
+# replace every CHANGE_ME below (./scripts/check-config.sh refuses to start while one is left). The SMTP password is NOT written here: it lives in secrets/smtp_password.
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: "CHANGE_ME_SMTP_HOST:587"
+  smtp_from: "Helpnear Alerts <CHANGE_ME_FROM_ADDRESS>"
+  smtp_auth_username: "CHANGE_ME_SMTP_USER"
+  smtp_auth_password_file: /run/secrets/smtp_password
+  smtp_require_tls: true
+
+route:
+  receiver: email-warning
+  group_by: [alertname, site, instance]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: "null"
+      matchers: [alertname="Watchdog"]
+    - receiver: email-critical
+      matchers: [severity="critical"]
+      group_wait: 10s
+      group_interval: 2m
+      repeat_interval: 1h
+    - receiver: email-warning
+      matchers: [severity="warning"]
+
+receivers:
+  - name: "null"
+  - name: email-critical
+    email_configs:
+      - to: "CHANGE_ME_RECIPIENT"
+        send_resolved: true                 # you also get a mail when the problem is over
+        headers:
+          Subject: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] CRITICAL {{ .CommonLabels.alertname }} ({{ .CommonLabels.site }})'
+  - name: email-warning
+    email_configs:
+      - to: "CHANGE_ME_RECIPIENT"
+        send_resolved: true
+        headers:
+          Subject: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.site }})'
+
+# Inhibition: while the cause is firing, its symptoms stay quiet, so one outage is one mail and not twenty.
+inhibit_rules:
+  # the site is down: slow-response and certificate alerts about it say nothing new
+  - source_matchers: [alertname=~"SiteDown|DynamicPageDown"]
+    target_matchers: [alertname=~"SiteSlow|SSLCertExpires.*"]
+    equal: [instance]
+  # the whole Pages site is down: do not also report the single dynamic pages
+  - source_matchers: [alertname="SiteDown"]
+    target_matchers: [alertname="DynamicPageDown"]
+    equal: [site]
+  # the host exporter is gone (server down or Docker stopped): per-container and per-host alerts would only repeat that
+  - source_matchers: [alertname="MonitoringTargetDown", job="node"]
+    target_matchers: [alertname=~"Host.*|Container.*"]
+    equal: [env]
+  - source_matchers: [alertname="MonitoringTargetDown", job="node"]
+    target_matchers: [alertname="MonitoringTargetDown", job="cadvisor"]
+    equal: [env]
+  # a tail of very critical CPU/memory/disk makes the "high" version redundant
+  - source_matchers: [alertname=~"HostCritical.*"]
+    target_matchers: [alertname=~"HostHighCPU|HostLowMemory|HostDiskSpaceLow"]
+    equal: [instance]
