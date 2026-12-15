@@ -21,14 +21,16 @@ service cloud.firestore {
     // ---------- no way to reach each other outside the platform ----------
     // Mirror of src/lib/contactGuard.ts. The page checks first; this is the real lock, so editing the page code cannot skip it.
     // Blocks: 7+ digits in a row (any alphabet) or 9+ digits split by spaces/dots/dashes, e-mails, links, @handles, chat apps, "call me" phrases.
-    function noContact(s) {
-      return s is string && !(
-        s.lower().matches('(?s).*([0-9٠-٩۰-۹]{7}|[0-9٠-٩۰-۹]([ ._()-]{0,2}[0-9٠-٩۰-۹]){8}).*')
-        || s.lower().matches('(?s).*[a-z0-9._%+-]+ ?([@]|[(]at[)]) ?[a-z0-9-]+ ?([.]|[(]dot[)]) ?[a-z]{2,}.*')
-        || s.lower().matches('(?s).*(https?://|www[.]|[a-z0-9-]+[.](com|net|org|io|me|app|ly|us|co|info|biz)([^a-z]|$)).*')
-        || s.lower().matches('(?s).*(^|[^a-z0-9])[@][a-z0-9_.]{3,}.*')
-        || s.lower().matches('(?s).*(whats ?app|wa[.]me|telegram|t[.]me/|snap ?chat|instagram|facebook|messenger|viber|wechat|tiktok|discord|skype).*')
-        || s.lower().matches('(?s).*(call me|text me|my (phone|cell|mobile|number|email)|phone number|dm me|email me|reach me at|contact me at).*'));
+    function noContact(s) { return s is string && noContactText(s.lower()); }
+    // The text is lower-cased once by noContact (a rule request may evaluate at most 1000 expressions, and this runs for every free-text field).
+    function noContactText(t) {
+      return !(
+        t.matches('(?s).*([0-9٠-٩۰-۹]{7}|[0-9٠-٩۰-۹]([ ._()-]{0,2}[0-9٠-٩۰-۹]){8}).*')
+        || t.matches('(?s).*[a-z0-9._%+-]+ ?([@]|[(]at[)]) ?[a-z0-9-]+ ?([.]|[(]dot[)]) ?[a-z]{2,}.*')
+        || t.matches('(?s).*(https?://|www[.]|[a-z0-9-]+[.](com|net|org|io|me|app|ly|us|co|info|biz)([^a-z]|$)).*')
+        || t.matches('(?s).*(^|[^a-z0-9])[@][a-z0-9_.]{3,}.*')
+        || t.matches('(?s).*(whats ?app|wa[.]me|telegram|t[.]me/|snap ?chat|instagram|facebook|messenger|viber|wechat|tiktok|discord|skype).*')
+        || t.matches('(?s).*(call me|text me|my (phone|cell|mobile|number|email)|phone number|dm me|email me|reach me at|contact me at).*'));
     }
 
     // ---------- public config (no secrets inside) ----------
@@ -211,51 +213,58 @@ service cloud.firestore {
         || (verified() && resource.data.status == 'open' && exists(/databases/$(database)/documents/workers/$(request.auth.uid)))
         || isAdmin());
 
-      allow create: if verified()
-        && request.resource.data.clientId == uid()
-        && userDoc().role == 'client' && userDoc().status == 'active'
-        && !(userDoc().get('frozenUntil', request.time) > request.time)
+      // d = the new request document, c = config/app (read once). Same checks as before, written with short names: a rule request may evaluate at most 1000 expressions,
+      // and the long request.resource.data.x paths plus the plans check were too close to that limit.
+      function validNewRequest(d, c) {
+        return d.clientId == uid()
         && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','area','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
-        && str(request.resource.data.categoryId, 1, 60)
-        && str(request.resource.data.categoryName, 1, 80) && noContact(request.resource.data.categoryName)
-        && str(request.resource.data.title, 5, 100) && noContact(request.resource.data.title)
-        && str(request.resource.data.description, 20, 2000) && noContact(request.resource.data.description)
-        && request.resource.data.urgency in ['asap', 'this_week', 'flexible']
-        && str(request.resource.data.budgetRange, 0, 40) && noContact(request.resource.data.budgetRange) // shown to every worker in the feed: must not carry a phone number
-        && str(request.resource.data.zip, 5, 5) && request.resource.data.zip.matches('^[0-9]{5}$')
-        && str(request.resource.data.city, 1, 80) && str(request.resource.data.state, 2, 2)
-        && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
-        && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
-        && str(request.resource.data.cell, 4, 4) && request.resource.data.cell.matches('^[0-9a-z]{4}$')
-        && str(request.resource.data.area, 0, 60) // neighborhood name ('' = whole city); shown to workers, so no contact details
-        && noContact(request.resource.data.area)
-        && request.resource.data.workersNeeded is int
-        && request.resource.data.workersNeeded >= 1 && request.resource.data.workersNeeded <= 10
-        && request.resource.data.workersNeeded <= get(/databases/$(database)/documents/config/app).data.get('maxWorkersPerRequest', 10)
+        && str(d.categoryId, 1, 60)
+        && str(d.categoryName, 1, 80) && noContact(d.categoryName)
+        && str(d.title, 5, 100) && noContact(d.title)
+        && str(d.description, 20, 2000) && noContact(d.description)
+        && d.urgency in ['asap', 'this_week', 'flexible']
+        && str(d.budgetRange, 0, 40) && noContact(d.budgetRange) // shown to every worker in the feed: must not carry a phone number
+        && str(d.zip, 5, 5) && d.zip.matches('^[0-9]{5}$')
+        && str(d.city, 1, 80) && str(d.state, 2, 2)
+        && d.lat is number && d.lat >= -90 && d.lat <= 90
+        && d.lng is number && d.lng >= -180 && d.lng <= 180
+        && str(d.cell, 4, 4) && d.cell.matches('^[0-9a-z]{4}$')
+        && str(d.area, 0, 60) // neighborhood name ('' = whole city); shown to workers, so no contact details
+        && noContact(d.area)
+        && d.workersNeeded is int
+        && d.workersNeeded >= 1 && d.workersNeeded <= 10
+        && d.workersNeeded <= c.get('maxWorkersPerRequest', 10)
         // a post is a group of 1 to 5 positions (one request doc each, id = groupId-0 .. groupId-4), all written in one batch
-        && request.resource.data.groupId is string && request.resource.data.groupId.matches('^[A-Za-z0-9]{20}$')
-        && request.resource.data.groupId == getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.groupId
-        && requestId.matches('^' + request.resource.data.groupId + '-[0-4]$')
-        && request.resource.data.groupSize is int && request.resource.data.groupSize >= 1 && request.resource.data.groupSize <= 5
-        && request.resource.data.status == 'open'
-        && request.resource.data.claimsCount == 0
-        && request.resource.data.promoted == false
-        && request.resource.data.matchKey == request.resource.data.categoryId + '|' + request.resource.data.cell
-        && request.resource.data.createdAt == request.time
+        && d.groupId is string && d.groupId.matches('^[A-Za-z0-9]{20}$')
+        && d.groupId == getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.groupId
+        && requestId.matches('^' + d.groupId + '-[0-4]$')
+        && d.groupSize is int && d.groupSize >= 1 && d.groupSize <= 5
+        && d.status == 'open'
+        && d.claimsCount == 0
+        && d.promoted == false
+        && d.matchKey == d.categoryId + '|' + d.cell
+        && d.createdAt == request.time
         // the client picks the exact date and time of the work: from 1 minute (after posting) to 30 days ahead. Workers can accept until then.
-        && request.resource.data.scheduledAt is timestamp
-        && request.resource.data.scheduledAt > request.time + duration.value(1, 'm')
-        && request.resource.data.scheduledAt <= request.time + duration.value(30, 'd')
-        && request.resource.data.expiresAt == request.resource.data.scheduledAt
-        && get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.enabled == true
-        && !get(/databases/$(database)/documents/categories/$(request.resource.data.categoryId)).data.get('disabledStates', []).hasAny([request.resource.data.state])
+        && d.scheduledAt is timestamp
+        && d.scheduledAt > request.time + duration.value(1, 'm')
+        && d.scheduledAt <= request.time + duration.value(30, 'd')
+        && d.expiresAt == d.scheduledAt
+        && get(/databases/$(database)/documents/categories/$(d.categoryId)).data.enabled == true
+        && !get(/databases/$(database)/documents/categories/$(d.categoryId)).data.get('disabledStates', []).hasAny([d.state])
         && getAfter(/databases/$(database)/documents/rate/$(request.auth.uid)).data.lastPostAt == request.time
         && existsAfter(/databases/$(database)/documents/requests/$(requestId)/private/location)
         // plans: a client who used the free jobs and every plan bought must buy one before posting again (counters: billing/{uid})
-        && !(get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false) == true
+        && !(c.get('feesEnabled', false) == true
              && exists(/databases/$(database)/documents/billing/$(request.auth.uid))
              && get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cCount
-                >= get(/databases/$(database)/documents/config/app).data.get('freeJobsClient', 10) + get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cBought);
+                >= c.get('freeJobsClient', 10) + get(/databases/$(database)/documents/billing/$(request.auth.uid)).data.cBought);
+      }
+
+      function clientActive(u) { return u.role == 'client' && u.status == 'active' && !(u.get('frozenUntil', request.time) > request.time); }
+
+      allow create: if verified()
+        && clientActive(userDoc())
+        && validNewRequest(request.resource.data, get(/databases/$(database)/documents/config/app).data);
 
       // owner may stop taking new workers (accepted workers can still finish)
       allow update: if signedIn() && resource.data.clientId == uid()
@@ -525,7 +534,9 @@ service cloud.firestore {
           && (uid() == k[2] || uid() == get(claimAt(k[1], k[2])).data.clientId);
       }
 
-      allow get: if signedIn() && (uid() == userId || isAdmin());
+      // The owner and admins read their counters. A worker also reads (only get, never list): accepting a job adds 1 to the CLIENT's counter inside the same
+      // transaction, and a transaction has to read a document before it updates it. The counters are plain numbers (jobs counted / jobs bought).
+      allow get: if signedIn() && (uid() == userId || isAdmin() || exists(/databases/$(database)/documents/workers/$(request.auth.uid)));
       allow list: if isAdmin();
       allow write: if isAdmin();
 

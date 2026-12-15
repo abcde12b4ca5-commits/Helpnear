@@ -35,7 +35,7 @@ Everything here is off until the admin turns on **Admin > Settings > الباق�
 - **Sound:** while the site is open a push plays the site's own three-note chime and shows the notification. People can mute it or test it on the Notifications page. In the background the phone uses its own sound (browsers do not allow a custom sound there); Helpnear notifications use their own vibration pattern. On iPhone, notifications work only after the site is added to the Home Screen.
 
 ## Before you deploy
-1. `npm run test:rules` (needs the Firestore emulator). **Do not turn plans on yet:** the first emulator run found two problems, and six tests in the section "plans: counters, pause, packages, invoices" are skipped until they are fixed. See `docs/known-issues.md`.
+1. `npm run test:rules` (needs the Firestore emulator; CI runs it on every push). The first emulator run found two problems in the rules, now fixed: see `docs/known-issues.md`.
 2. Deploy `firebase/firestore.rules` and the worker together, **before** turning `feesEnabled` on. Do the Dodo setup above.
 3. Rule reads: accepting a job runs about 15 document reads inside one transaction (limit 20). If the emulator or production reports "too many document access calls", tell the developer.
 4. Try it on a test project first: accept, cancel, use up the free jobs, see the pause message, buy a plan.

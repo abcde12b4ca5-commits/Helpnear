@@ -728,11 +728,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     })
   }
 
-  // KNOWN ISSUES, found by the first real emulator run (CI, Dec 2026) - see docs/known-issues.md. Keep `feesEnabled` OFF until they are fixed, then change these `it.skip` back to `it`.
-  //  1. A worker's accept must read the CLIENT's billing/{id} document, but the rules (allow get, line 528) let only the owner or an admin read it
-  //     (and a test below checks exactly that), so a counted accept is always refused.
-  //  2. With plans on, posting a request exceeds the Firestore rules limit of 1000 expressions ("maximum of 1000 expressions ... @ L214").
-  it.skip('counts an accepted job for the worker and for the client', async () => {
+  it('counts an accepted job for the worker and for the client', async () => {
     await setFees(true)
     await assertSucceeds(acceptCounted('w1'))
     const w = await readDoc('billing/w1')
@@ -741,7 +737,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     if (cl?.cCount !== 1) throw new Error(`client counter wrong: ${JSON.stringify(cl)}`)
   })
 
-  it.skip('a second job adds to the existing counters', async () => {
+  it('a second job adds to the existing counters', async () => {
     await setFees(true)
     await assertSucceeds(acceptCounted('w1', 'r1'))
     await assertSucceeds(acceptCounted('w2', 'r1'))
@@ -768,7 +764,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertFails(acceptCounted('w1', 'r1', { bumpBy: 1 })) // +2 instead of +1
   })
 
-  it.skip('pauses a worker who used the free jobs: no new accepts until a plan is bought or a job is given back', async () => {
+  it('pauses a worker who used the free jobs: no new accepts until a plan is bought or a job is given back', async () => {
     await setFees(true)
     await setBilling('w1', bill({ wCount: FREE, wKey: billKey('a', 'old', 'w1') }))
     await assertFails(acceptCounted('w1', 'r1'))
@@ -776,7 +772,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertSucceeds(acceptCounted('w1', 'r1'))
   })
 
-  it.skip('pauses a client who used the free jobs: no new requests until a plan is bought', async () => {
+  it('pauses a client who used the free jobs: no new requests until a plan is bought', async () => {
     await setFees(true)
     await setBilling('client1', bill({ cCount: FREE, cKey: billKey('a', 'old', 'w1') }))
     await assertFails(post('client1'))
@@ -790,7 +786,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertSucceeds(post('client1'))
   })
 
-  it.skip('a counted job that is cancelled is given back to both people, and the cancel must do it', async () => {
+  it('a counted job that is cancelled is given back to both people, and the cancel must do it', async () => {
     await setFees(true)
     await assertSucceeds(acceptCounted('w1', 'r1'))
     await assertFails(cancelCounted('w1', 'r1', 'w1', { skipClient: true })) // the client counter must drop too
@@ -800,7 +796,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     if (w?.wCount !== 0 || cl?.cCount !== 0) throw new Error(`counters not cleared: ${JSON.stringify([w, cl])}`)
   })
 
-  it.skip('a client can cancel too, and a counter never goes below zero', async () => {
+  it('a client can cancel too, and a counter never goes below zero', async () => {
     await setFees(true)
     await assertSucceeds(acceptCounted('w1', 'r1'))
     await setBilling('w1', bill({ wKey: billKey('a', 'x', 'w1') })) // as if the counter was reset by hand in between
@@ -816,7 +812,9 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertFails(updateDoc(bdoc(ctx('w1'), 'w1'), { wBought: 999 })) // buying is done by the payment worker only
     await assertFails(setDoc(bdoc(ctx('w2'), 'w2'), bill({ wBought: 999 })))
     await assertSucceeds(getDoc(bdoc(ctx('w1'), 'w1')))
-    await assertFails(getDoc(bdoc(ctx('w2'), 'w1')))
+    await assertFails(getDoc(bdoc(ctx('client2'), 'w1'))) // another client cannot read them
+    await assertSucceeds(getDoc(bdoc(ctx('w2'), 'w1'))) // a worker can: accepting reads the client's counters inside the transaction
+    await assertFails(getDoc(bdoc(env.unauthenticatedContext(), 'w1')))
     await assertSucceeds(updateDoc(bdoc(ctx('admin1'), 'w1'), { wBought: 5 }))
   })
 
