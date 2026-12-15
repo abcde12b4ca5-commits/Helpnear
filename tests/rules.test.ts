@@ -812,9 +812,13 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertFails(updateDoc(bdoc(ctx('w1'), 'w1'), { wBought: 999 })) // buying is done by the payment worker only
     await assertFails(setDoc(bdoc(ctx('w2'), 'w2'), bill({ wBought: 999 })))
     await assertSucceeds(getDoc(bdoc(ctx('w1'), 'w1')))
-    await assertFails(getDoc(bdoc(ctx('client2'), 'w1'))) // another client cannot read them
-    await assertSucceeds(getDoc(bdoc(ctx('w2'), 'w1'))) // a worker can: accepting reads the client's counters inside the transaction
+    await setBilling('client1', bill({ cCount: 1, cKey: billKey('a', 'old', 'w1') }))
+    await assertFails(getDoc(bdoc(ctx('client2'), 'client1'))) // another client cannot read a client's counters
+    await assertSucceeds(getDoc(bdoc(ctx('w2'), 'client1'))) // a worker can: accepting (or cancelling) reads the client's counters inside the transaction
+    await assertSucceeds(getDoc(bdoc(ctx('client2'), 'w1'))) // anyone signed in can read a worker's: a client's cancel reads the worker's counters
+    await assertSucceeds(getDoc(bdoc(ctx('w2'), 'w1')))
     await assertFails(getDoc(bdoc(env.unauthenticatedContext(), 'w1')))
+    await assertFails(getDoc(bdoc(env.unauthenticatedContext(), 'client1')))
     await assertSucceeds(updateDoc(bdoc(ctx('admin1'), 'w1'), { wBought: 5 }))
   })
 

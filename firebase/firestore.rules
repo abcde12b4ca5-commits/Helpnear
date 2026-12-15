@@ -534,9 +534,13 @@ service cloud.firestore {
           && (uid() == k[2] || uid() == get(claimAt(k[1], k[2])).data.clientId);
       }
 
-      // The owner and admins read their counters. A worker also reads (only get, never list): accepting a job adds 1 to the CLIENT's counter inside the same
-      // transaction, and a transaction has to read a document before it updates it. The counters are plain numbers (jobs counted / jobs bought).
-      allow get: if signedIn() && (uid() == userId || isAdmin() || exists(/databases/$(database)/documents/workers/$(request.auth.uid)));
+      // The owner and admins read their counters. The two sides of a job also read each other's (only get, never list), because accepting or cancelling a counted
+      // job updates BOTH people's counters in one transaction, and a transaction has to read a document before it updates it: a worker reads anyone's
+      // (accept, or cancel by the worker, reads the client's), and anyone signed in reads a worker's (cancel by the client reads the worker's).
+      // A client still cannot read another client's counters. The counters are plain numbers (jobs counted / jobs bought).
+      allow get: if signedIn() && (uid() == userId || isAdmin()
+        || exists(/databases/$(database)/documents/workers/$(request.auth.uid))
+        || exists(/databases/$(database)/documents/workers/$(userId)));
       allow list: if isAdmin();
       allow write: if isAdmin();
 
