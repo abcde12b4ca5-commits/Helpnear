@@ -113,6 +113,11 @@ export function notifyAdmin(event: 'signup' | 'dispute', requestId?: string, wor
   return callWorker('/notify', { event, ...(requestId ? { requestId } : {}), ...(workerId ? { workerId } : {}) })
 }
 
+/** Fire-and-forget: an admin decided a dispute, so the client and the worker both get it in the app and on their phone. The worker checks the decision really exists. */
+export function notifyDisputeResolved(requestId: string, workerId: string): Promise<void> {
+  return callWorker('/notify', { event: 'dispute_resolved', requestId, workerId })
+}
+
 let listening = false
 /** While the site is open, a push that arrives shows the notification and plays the site's chime. (In the background the phone uses its own sound.)
  *  Only starts for people who turned push on; everyone else never downloads the messaging code. */

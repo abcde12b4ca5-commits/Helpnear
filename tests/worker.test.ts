@@ -422,8 +422,10 @@ describe('the site\'s own function for /api/push, /api/push-new, /api/push-test,
     throw new Error(`unexpected fetch ${url}`)
   }))
 
-  it('exposes only the four routes: everything else of the worker stays closed', async () => {
-    for (const a of ['notify', 'run-policy', 'appcheck', 'billing', 'anything']) expect((await call(a, pagesEnv())).status).toBe(404)
+  it('exposes only its five routes (push, push-new, push-test, notify, categories): the admin routes of the worker stay closed', async () => {
+    for (const a of ['run-policy', 'appcheck', 'billing', 'anything']) expect((await call(a, pagesEnv())).status).toBe(404)
+    // /notify checks the caller's token and the real data itself (like /push), so it is served here: without it every admin alert answered 404 and was dropped
+    expect((await call('notify', pagesEnv())).status).not.toBe(404)
   })
   it('refuses a big body before reading it', async () => {
     const { onRequest } = await import('../functions/api/[action]')

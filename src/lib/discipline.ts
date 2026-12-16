@@ -2,6 +2,7 @@ import { Timestamp, collection, collectionGroup, doc, getDoc, getDocs, limit, or
 import { auth, db, WORKER_URL } from './firebase'
 import { adminWrite, setUserSuspended } from './admin'
 import { getAppConfig } from './catalog'
+import { notifyDisputeResolved } from './push'
 import { afterCancel, billKey, billingRef, getBilling, type BillingDoc } from './billing'
 import type { ClaimDoc, RequestDoc, Role, StrikeDoc, StrikeType } from './types'
 
@@ -105,6 +106,7 @@ export async function resolveDispute(adminId: string, c: ClaimDoc, outcome: Disp
       b.set(doc(collection(db, 'strikes')), { userId, role: opts.strikeTo, type: 'dispute', requestId: c.requestId, note, createdAt: serverTimestamp(), by: 'admin' })
     }
   })
+  void notifyDisputeResolved(c.requestId, c.workerId) // both people hear about the decision (best-effort, never blocks the admin)
 }
 
 interface PolicyRun { disabled?: boolean; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows?: number; referralsRewarded?: number; stoppedEarly: boolean }

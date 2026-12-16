@@ -177,4 +177,57 @@ describe('POST /notify', () => {
     })
     expect(await body(await call(req))).toEqual({ sent: 0 })
   })
+
+  describe('dispute_resolved (an admin decided a dispute)', () => {
+    const req = { event: 'dispute_resolved', requestId: 'req-abcdefghij', workerId: 'w1' }
+    /** Fake Firestore: u1 is an admin, the claim is as given, notifications are created fresh, both people have one phone. */
+    const world = (claim: Record<string, string> | null, opts: { admin?: boolean; fresh?: boolean } = {}) => h.fsFetch.mockImplementation(async (_s: unknown, url: string, init?: RequestInit) => {
+      if (url.includes('/admins/')) return res(opts.admin === false ? 404 : 200)
+      if (url.includes('/claims/')) return claim ? res(200, fields(claim)) : res(404)
+      if (url.includes('/notifications/')) return res(opts.fresh === false ? 409 : 200)
+      if (url.includes('/tokens?')) return res(200, { documents: [tokenDoc('t/1', 'T')] })
+      void init
+      return res(200)
+    })
+    const pushes = () => calls().filter((c) => c[1].includes('messages:send')).map((c) => JSON.parse(c[2]!.body as string).message)
+
+    it('only an admin can announce a decision', async () => {
+      world({ status: 'confirmed', resolution: 'ok', clientId: 'c9', title: 'Fix sink' }, { admin: false })
+      expect((await call(req)).status).toBe(403)
+      expect(pushes()).toHaveLength(0)
+    })
+    it('refuses bad ids, a missing claim, and a claim that has no decision yet', async () => {
+      expect((await call({ event: 'dispute_resolved', requestId: '../x', workerId: 'w1' })).status).toBe(400)
+      world(null)
+      expect(await body(await call(req))).toEqual({ sent: 0, reason: 'no claim' })
+      world({ status: 'disputed', clientId: 'c9', title: 'T' })
+      expect(await body(await call(req))).toEqual({ sent: 0, reason: 'not resolved' })
+      world({ status: 'confirmed', clientId: 'c9', title: 'T' }) // confirmed the normal way: no admin decision stored
+      expect(await body(await call(req))).toEqual({ sent: 0, reason: 'not resolved' })
+      world({ status: 'voided', resolution: 'Removed by an admin (fraud)', clientId: 'c9', title: 'T' })
+      expect(await body(await call(req))).toEqual({ sent: 0, reason: 'not resolved' })
+      expect(pushes()).toHaveLength(0)
+    })
+    it.each([
+      ['confirmed', 'confirmed the job'],
+      ['cancelled', 'cancelled the job'],
+      ['accepted', 'sent the job back so it can continue'],
+    ])('a %s decision is stored for and pushed to BOTH the client and the worker', async (status, words) => {
+      world({ status, resolution: '', clientId: 'c9', title: 'Fix sink' })
+      expect(await body(await call(req))).toEqual({ sent: 2 })
+      const stored = calls().filter((c) => c[1].includes('/notifications/')).map((c) => c[1])
+      expect(stored.some((u) => u.includes('/notifications/c9/items'))).toBe(true)
+      expect(stored.some((u) => u.includes('/notifications/w1/items'))).toBe(true)
+      expect(stored[0]).toContain(`resolved_${status}_`)
+      const sent = pushes()
+      expect(sent).toHaveLength(2)
+      expect(sent[0].notification.body).toContain(words); expect(sent[0].notification.body).toContain('Fix sink')
+      expect(sent.map((m) => m.webpush.fcm_options.link).sort()).toEqual(['https://site.example/dashboard', 'https://site.example/my-requests'])
+    })
+    it('a repeat of the same decision creates nothing and pushes nothing', async () => {
+      world({ status: 'confirmed', resolution: 'ok', clientId: 'c9', title: 'Fix sink' }, { fresh: false })
+      expect(await body(await call(req))).toEqual({ sent: 0 })
+      expect(pushes()).toHaveLength(0)
+    })
+  })
 })

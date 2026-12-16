@@ -2,15 +2,17 @@
 //   POST /api/push       a claim changed (accepted, price changed, agreed, done...): notify the other side, in the site and on their phone
 //   POST /api/push-new   a client posted a request: notify the workers whose service and area match
 //   POST /api/push-test  the "Send a test alert" button: sends to the caller's own devices and says what Firebase answered
+//   POST /api/notify     the admins' phones hear about a sign-up or a new dispute; the two people of a job hear about an admin's decision on it
 //   POST /api/categories the (public) service list, cached 10 minutes so visitors do not each read every category from Firestore
-// The logic is the same tested code the separate worker uses (worker/src); only these four routes are exposed here.
+// The logic is the same tested code the separate worker uses (worker/src); only these routes are exposed here.
+// (/notify was missing from this list, so without a separate worker every admin alert answered 404 and was dropped.)
 // Needs, in Cloudflare Pages > Settings > Variables and secrets: the secret FIREBASE_SA_JSON (the same one the article tools use).
 import worker from '../../worker/src/index'
 import type { Env } from '../../worker/src/google'
 import { DEFAULT_PROJECT } from '../_lib/project'
 
 const MAX_BODY = 20_000
-const ROUTES = new Set(['push', 'push-new', 'push-test', 'categories'])
+const ROUTES = new Set(['push', 'push-new', 'push-test', 'notify', 'categories'])
 const reply = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export const onRequest = async ({ request, env, params }: { request: Request; env: Record<string, unknown>; params: { action?: string | string[] } }): Promise<Response> => {
