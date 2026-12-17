@@ -1,0 +1,782 @@
+# Neighborhoods ("areas") for the biggest US cities. Format: a line "== ST|City" (City exactly as in public/cities.json), then one line per area: Name|lat|lng.
+# Coordinates are approximate neighborhood centers (used only to move the map; matching is by name). Run: npm run areas
+# A city that is not listed here still works: the client simply picks the whole city.
+== NY|New York
+Financial District|40.707|-74.011
+Tribeca|40.716|-74.009
+SoHo|40.723|-74.001
+Greenwich Village|40.733|-74.003
+East Village|40.726|-73.982
+Lower East Side|40.715|-73.984
+Chelsea|40.746|-74.001
+Hell's Kitchen|40.763|-73.992
+Midtown|40.754|-73.984
+Murray Hill|40.748|-73.978
+Upper West Side|40.787|-73.975
+Upper East Side|40.774|-73.956
+Harlem|40.811|-73.946
+Washington Heights|40.842|-73.939
+Inwood|40.868|-73.921
+== NY|Brooklyn
+Williamsburg|40.714|-73.961
+Greenpoint|40.730|-73.954
+Bushwick|40.694|-73.921
+Bedford-Stuyvesant|40.687|-73.941
+Park Slope|40.672|-73.977
+Brooklyn Heights|40.696|-73.994
+DUMBO|40.703|-73.989
+Crown Heights|40.669|-73.943
+Flatbush|40.641|-73.962
+Sunset Park|40.645|-74.012
+Bay Ridge|40.626|-74.030
+Bensonhurst|40.611|-73.995
+Coney Island|40.575|-73.980
+Brighton Beach|40.578|-73.961
+Canarsie|40.640|-73.902
+== NY|Bronx
+Riverdale|40.890|-73.912
+Kingsbridge|40.881|-73.903
+Fordham|40.862|-73.890
+Mott Haven|40.809|-73.923
+Hunts Point|40.813|-73.883
+Parkchester|40.834|-73.860
+Morris Park|40.850|-73.855
+Pelham Bay|40.850|-73.830
+Throgs Neck|40.818|-73.820
+Co-op City|40.874|-73.829
+== NY|Staten Island
+St. George|40.643|-74.077
+Stapleton|40.627|-74.077
+Port Richmond|40.633|-74.135
+Mariners Harbor|40.636|-74.158
+Todt Hill|40.597|-74.110
+New Dorp|40.570|-74.116
+Great Kills|40.554|-74.152
+Tottenville|40.510|-74.245
+== CA|Los Angeles
+Downtown LA|34.050|-118.250
+Hollywood|34.098|-118.329
+Echo Park|34.078|-118.261
+Silver Lake|34.087|-118.270
+Koreatown|34.058|-118.300
+Eagle Rock|34.139|-118.213
+Boyle Heights|34.033|-118.208
+Westwood|34.063|-118.445
+Brentwood|34.052|-118.470
+Venice|33.985|-118.469
+Studio City|34.140|-118.396
+Sherman Oaks|34.151|-118.449
+Encino|34.159|-118.501
+North Hollywood|34.172|-118.378
+Van Nuys|34.187|-118.449
+Woodland Hills|34.168|-118.605
+Watts|33.940|-118.241
+San Pedro|33.736|-118.292
+== IL|Chicago
+The Loop|41.882|-87.629
+River North|41.892|-87.634
+Gold Coast|41.905|-87.628
+West Loop|41.882|-87.649
+Lincoln Park|41.924|-87.647
+Lakeview|41.940|-87.653
+Wicker Park|41.908|-87.677
+Logan Square|41.929|-87.708
+Humboldt Park|41.903|-87.722
+Pilsen|41.857|-87.657
+Bridgeport|41.838|-87.651
+Hyde Park|41.794|-87.590
+Uptown|41.966|-87.653
+Edgewater|41.987|-87.660
+Andersonville|41.980|-87.669
+Rogers Park|42.009|-87.668
+Portage Park|41.953|-87.765
+Jefferson Park|41.970|-87.762
+Austin|41.894|-87.765
+Beverly|41.716|-87.676
+== TX|Houston
+Downtown Houston|29.760|-95.370
+Midtown|29.742|-95.378
+Montrose|29.742|-95.392
+The Heights|29.800|-95.398
+River Oaks|29.752|-95.420
+Uptown / Galleria|29.739|-95.463
+Medical Center|29.710|-95.400
+Third Ward|29.723|-95.358
+East End|29.745|-95.335
+Spring Branch|29.797|-95.500
+Memorial|29.766|-95.540
+Energy Corridor|29.784|-95.640
+Alief|29.704|-95.590
+Greenspoint|29.935|-95.411
+Clear Lake|29.559|-95.130
+Kingwood|30.054|-95.188
+== AZ|Phoenix
+Downtown Phoenix|33.449|-112.074
+Arcadia|33.503|-111.985
+Biltmore|33.510|-112.025
+Camelback East|33.510|-112.000
+North Mountain|33.600|-112.080
+Moon Valley|33.620|-112.060
+Desert Ridge|33.680|-111.970
+Deer Valley|33.680|-112.110
+Maryvale|33.490|-112.170
+South Mountain|33.380|-112.060
+Ahwatukee|33.340|-112.020
+Laveen|33.360|-112.170
+== PA|Philadelphia
+Center City|39.952|-75.165
+Rittenhouse Square|39.949|-75.172
+Old City|39.950|-75.145
+Northern Liberties|39.965|-75.140
+Fishtown|39.971|-75.133
+Kensington|39.991|-75.127
+Port Richmond|39.984|-75.108
+South Philadelphia|39.920|-75.170
+Passyunk|39.930|-75.165
+University City|39.952|-75.193
+West Philadelphia|39.960|-75.230
+Manayunk|40.026|-75.226
+Roxborough|40.042|-75.215
+Germantown|40.037|-75.174
+Mount Airy|40.055|-75.190
+Chestnut Hill|40.076|-75.208
+Northeast Philadelphia|40.050|-75.060
+== TX|San Antonio
+Downtown San Antonio|29.424|-98.494
+Southtown|29.410|-98.495
+King William|29.412|-98.500
+Monte Vista|29.455|-98.500
+Medical Center|29.510|-98.570
+Stone Oak|29.620|-98.480
+The Dominion|29.640|-98.610
+Northwest Side|29.540|-98.640
+West Side|29.420|-98.540
+East Side|29.420|-98.450
+Westover Hills|29.440|-98.690
+Brooks|29.380|-98.430
+== CA|San Diego
+Downtown San Diego|32.715|-117.161
+Hillcrest|32.748|-117.162
+North Park|32.742|-117.130
+Normal Heights|32.760|-117.120
+City Heights|32.742|-117.100
+Mission Valley|32.768|-117.150
+Kearny Mesa|32.830|-117.150
+Clairemont|32.830|-117.200
+Linda Vista|32.780|-117.180
+Pacific Beach|32.794|-117.255
+La Jolla|32.847|-117.274
+University City|32.860|-117.210
+Ocean Beach|32.749|-117.250
+Point Loma|32.720|-117.240
+Barrio Logan|32.700|-117.140
+Mira Mesa|32.915|-117.140
+Scripps Ranch|32.910|-117.090
+Rancho Bernardo|33.020|-117.080
+Carmel Valley|32.940|-117.220
+== TX|Dallas
+Downtown Dallas|32.780|-96.800
+Uptown|32.800|-96.805
+Oak Lawn|32.810|-96.815
+Knox-Henderson|32.825|-96.790
+Deep Ellum|32.784|-96.783
+Lower Greenville|32.815|-96.770
+East Dallas|32.800|-96.740
+Lakewood|32.825|-96.750
+Lake Highlands|32.870|-96.720
+Preston Hollow|32.880|-96.800
+Far North Dallas|32.950|-96.800
+Oak Cliff|32.745|-96.835
+Bishop Arts District|32.748|-96.828
+Medical District|32.810|-96.840
+Love Field|32.850|-96.850
+Pleasant Grove|32.730|-96.660
+== CA|San Jose
+Downtown San Jose|37.335|-121.890
+Japantown|37.349|-121.894
+Rose Garden|37.330|-121.920
+Willow Glen|37.305|-121.900
+Cambrian|37.250|-121.920
+Almaden Valley|37.220|-121.850
+Santa Teresa|37.230|-121.790
+Evergreen|37.310|-121.790
+Silver Creek|37.300|-121.780
+East San Jose|37.340|-121.840
+Berryessa|37.375|-121.860
+North San Jose|37.390|-121.920
+West San Jose|37.320|-121.960
+Alviso|37.430|-121.980
+== TX|Austin
+Downtown Austin|30.267|-97.743
+Rainey Street|30.258|-97.738
+East Austin|30.265|-97.715
+South Congress|30.250|-97.750
+Bouldin Creek|30.250|-97.760
+Zilker|30.265|-97.770
+Barton Hills|30.250|-97.790
+South Lamar|30.245|-97.785
+Clarksville|30.280|-97.760
+Tarrytown|30.296|-97.775
+Hyde Park|30.305|-97.730
+North Loop|30.318|-97.722
+Mueller|30.298|-97.705
+Cherrywood|30.290|-97.710
+Crestview|30.335|-97.725
+Allandale|30.350|-97.750
+Windsor Park|30.320|-97.700
+Riverside|30.235|-97.730
+North Austin / Domain|30.402|-97.725
+Circle C|30.185|-97.870
+== FL|Jacksonville
+Downtown Jacksonville|30.327|-81.657
+Springfield|30.345|-81.660
+Riverside|30.310|-81.690
+Avondale|30.290|-81.700
+Ortega|30.270|-81.720
+Murray Hill|30.285|-81.730
+San Marco|30.298|-81.650
+Southside|30.250|-81.570
+Baymeadows|30.220|-81.580
+Mandarin|30.160|-81.640
+Julington Creek|30.100|-81.610
+Arlington|30.320|-81.590
+Westside|30.320|-81.800
+Northside|30.440|-81.650
+== TX|Fort Worth
+Downtown Fort Worth|32.755|-97.333
+Near Southside|32.725|-97.330
+Fairmount|32.725|-97.335
+Cultural District|32.750|-97.365
+Camp Bowie|32.737|-97.390
+Arlington Heights|32.740|-97.390
+Stockyards|32.789|-97.348
+TCU Area|32.710|-97.364
+Hulen|32.690|-97.410
+Wedgwood|32.660|-97.400
+Eastchase|32.755|-97.200
+Alliance|32.980|-97.320
+Far North Fort Worth|32.900|-97.320
+== OH|Columbus
+Downtown Columbus|39.961|-82.999
+Short North|39.985|-83.005
+Victorian Village|39.985|-83.015
+Italian Village|39.985|-82.995
+German Village|39.945|-82.997
+Brewery District|39.947|-83.010
+Merion Village|39.935|-82.985
+Franklinton|39.958|-83.025
+Olde Towne East|39.963|-82.960
+Clintonville|40.040|-83.020
+Linden|40.025|-82.980
+Northland|40.060|-82.940
+Easton|40.050|-82.915
+Polaris|40.145|-82.985
+Hilltop|39.950|-83.070
+== NC|Charlotte
+Uptown|35.227|-80.843
+South End|35.210|-80.860
+Dilworth|35.205|-80.850
+Elizabeth|35.215|-80.820
+Plaza Midwood|35.220|-80.805
+NoDa|35.250|-80.805
+Eastover|35.195|-80.810
+Myers Park|35.185|-80.830
+SouthPark|35.150|-80.830
+Ballantyne|35.050|-80.850
+Steele Creek|35.130|-80.960
+University City|35.310|-80.740
+West End|35.235|-80.865
+== CA|San Francisco
+Financial District|37.794|-122.399
+Chinatown|37.794|-122.407
+North Beach|37.806|-122.410
+Nob Hill|37.793|-122.416
+Tenderloin|37.784|-122.414
+SoMa|37.778|-122.405
+Hayes Valley|37.776|-122.424
+Marina|37.803|-122.436
+Pacific Heights|37.793|-122.435
+Presidio|37.798|-122.466
+Richmond District|37.780|-122.480
+Haight-Ashbury|37.770|-122.447
+Mission District|37.760|-122.419
+Castro|37.761|-122.435
+Noe Valley|37.750|-122.433
+Potrero Hill|37.759|-122.400
+Bernal Heights|37.739|-122.416
+Sunset District|37.753|-122.494
+Excelsior|37.724|-122.430
+Bayview|37.730|-122.388
+== IN|Indianapolis
+Downtown Indianapolis|39.768|-86.158
+Mass Ave|39.775|-86.147
+Fountain Square|39.750|-86.140
+Garfield Park|39.740|-86.130
+Irvington|39.775|-86.060
+Fall Creek|39.810|-86.130
+Meridian-Kessler|39.840|-86.150
+Broad Ripple|39.870|-86.140
+Castleton|39.910|-86.050
+Nora|39.910|-86.130
+Eagle Creek|39.860|-86.300
+Southport|39.670|-86.130
+== WA|Seattle
+Downtown Seattle|47.607|-122.335
+Belltown|47.614|-122.346
+South Lake Union|47.625|-122.338
+Capitol Hill|47.623|-122.320
+Queen Anne|47.637|-122.357
+Magnolia|47.650|-122.400
+Ballard|47.668|-122.385
+Fremont|47.651|-122.350
+Wallingford|47.661|-122.335
+Green Lake|47.680|-122.330
+University District|47.661|-122.313
+Northgate|47.708|-122.327
+Lake City|47.717|-122.295
+Beacon Hill|47.568|-122.312
+Columbia City|47.560|-122.286
+Georgetown|47.548|-122.320
+West Seattle|47.571|-122.386
+== CO|Denver
+Downtown Denver|39.742|-104.991
+LoDo|39.753|-105.000
+RiNo|39.769|-104.980
+Five Points|39.752|-104.976
+Capitol Hill|39.733|-104.980
+Cherry Creek|39.718|-104.953
+Congress Park|39.735|-104.955
+Washington Park|39.700|-104.970
+Baker|39.715|-104.995
+Highlands|39.760|-105.010
+Sloan's Lake|39.750|-105.045
+Berkeley|39.775|-105.040
+Park Hill|39.755|-104.920
+Central Park|39.765|-104.890
+Montclair|39.735|-104.915
+Hampden|39.650|-104.940
+== DC|Washington
+Georgetown|38.909|-77.065
+Foggy Bottom|38.900|-77.050
+Dupont Circle|38.910|-77.043
+Adams Morgan|38.922|-77.042
+Logan Circle|38.910|-77.030
+Shaw|38.913|-77.022
+U Street|38.917|-77.030
+Columbia Heights|38.928|-77.033
+Petworth|38.942|-77.025
+Capitol Hill|38.890|-76.995
+H Street|38.900|-76.990
+NoMa|38.905|-77.005
+Navy Yard|38.875|-77.003
+Southwest Waterfront|38.877|-77.020
+Brookland|38.933|-76.995
+Cleveland Park|38.935|-77.058
+Tenleytown|38.947|-77.080
+Anacostia|38.863|-76.985
+== TN|Nashville
+Downtown Nashville|36.162|-86.781
+The Gulch|36.152|-86.789
+Germantown|36.178|-86.790
+East Nashville|36.180|-86.745
+Midtown|36.150|-86.800
+Hillsboro Village|36.135|-86.800
+12 South|36.125|-86.790
+Green Hills|36.100|-86.815
+Sylvan Park|36.150|-86.835
+Wedgewood-Houston|36.140|-86.765
+Berry Hill|36.115|-86.765
+Donelson|36.170|-86.670
+Hermitage|36.215|-86.610
+Madison|36.255|-86.710
+Antioch|36.060|-86.670
+Bellevue|36.075|-86.940
+== OK|Oklahoma City
+Downtown OKC|35.468|-97.516
+Bricktown|35.463|-97.508
+Deep Deuce|35.470|-97.505
+Automobile Alley|35.475|-97.516
+Midtown|35.480|-97.520
+Heritage Hills|35.485|-97.505
+Mesta Park|35.495|-97.540
+Plaza District|35.505|-97.545
+Paseo|35.510|-97.525
+Britton|35.570|-97.540
+Northwest OKC|35.560|-97.600
+Lake Hefner|35.560|-97.610
+South OKC|35.400|-97.530
+Capitol Hill|35.425|-97.520
+== MA|Boston
+Downtown Boston|42.355|-71.060
+Beacon Hill|42.358|-71.067
+North End|42.365|-71.054
+Back Bay|42.350|-71.080
+South End|42.341|-71.071
+Fenway|42.346|-71.100
+Mission Hill|42.332|-71.103
+Seaport|42.351|-71.043
+South Boston|42.337|-71.045
+Charlestown|42.377|-71.062
+East Boston|42.375|-71.039
+Allston|42.353|-71.132
+Brighton|42.350|-71.155
+Jamaica Plain|42.310|-71.114
+Roxbury|42.325|-71.085
+Dorchester|42.300|-71.065
+Roslindale|42.287|-71.130
+West Roxbury|42.280|-71.160
+Hyde Park|42.255|-71.125
+Mattapan|42.270|-71.090
+== OR|Portland
+Downtown Portland|45.520|-122.678
+Pearl District|45.530|-122.682
+Nob Hill|45.535|-122.700
+Lloyd District|45.530|-122.660
+Buckman|45.515|-122.650
+Hawthorne|45.512|-122.625
+Division|45.505|-122.640
+Sellwood|45.470|-122.650
+Laurelhurst|45.525|-122.620
+Sunnyside|45.520|-122.620
+Hollywood|45.535|-122.620
+Montavilla|45.520|-122.575
+Alberta Arts|45.559|-122.645
+Mississippi|45.555|-122.675
+Kenton|45.585|-122.690
+St. Johns|45.590|-122.760
+Multnomah Village|45.480|-122.720
+Lents|45.480|-122.570
+== NV|Las Vegas
+The Strip|36.115|-115.172
+Downtown Las Vegas|36.170|-115.140
+Arts District|36.160|-115.150
+Huntridge|36.150|-115.130
+Westside|36.170|-115.170
+Rancho|36.200|-115.190
+Spring Valley|36.110|-115.260
+Peccole Ranch|36.160|-115.280
+Summerlin|36.180|-115.320
+Centennial Hills|36.290|-115.290
+Sunrise Manor|36.190|-115.050
+Enterprise|36.030|-115.200
+Southwest Las Vegas|36.040|-115.280
+Southern Highlands|35.990|-115.190
+== MI|Detroit
+Downtown Detroit|42.331|-83.046
+Greektown|42.335|-83.040
+Brush Park|42.345|-83.050
+Midtown|42.360|-83.065
+Woodbridge|42.350|-83.080
+New Center|42.370|-83.075
+Corktown|42.330|-83.070
+Eastern Market|42.347|-83.040
+Lafayette Park|42.340|-83.030
+Indian Village|42.360|-83.000
+Jefferson Chalmers|42.360|-82.960
+Boston-Edison|42.380|-83.100
+Palmer Woods|42.430|-83.130
+Rosedale Park|42.390|-83.250
+Brightmoor|42.400|-83.240
+Southwest Detroit|42.300|-83.110
+== TN|Memphis
+Downtown Memphis|35.147|-90.050
+Mud Island|35.158|-90.060
+Uptown|35.160|-90.045
+Overton Square|35.125|-90.010
+Midtown|35.135|-89.995
+Cooper-Young|35.120|-89.990
+Binghampton|35.150|-89.950
+Orange Mound|35.115|-89.950
+East Memphis|35.120|-89.890
+Berclair|35.160|-89.900
+Raleigh|35.220|-89.900
+Frayser|35.230|-90.010
+Cordova|35.150|-89.780
+Hickory Hill|35.050|-89.850
+Whitehaven|35.050|-90.030
+== KY|Louisville
+Downtown Louisville|38.254|-85.759
+Butchertown|38.255|-85.735
+NuLu|38.250|-85.740
+Smoketown|38.240|-85.745
+Old Louisville|38.225|-85.760
+Germantown|38.225|-85.730
+Schnitzelburg|38.225|-85.735
+Highlands|38.235|-85.710
+Clifton|38.265|-85.715
+Crescent Hill|38.270|-85.690
+Portland|38.270|-85.800
+Okolona|38.130|-85.690
+Fern Creek|38.160|-85.590
+== MD|Baltimore
+Inner Harbor|39.286|-76.610
+Mount Vernon|39.298|-76.616
+Station North|39.315|-76.615
+Charles Village|39.325|-76.610
+Hampden|39.335|-76.635
+Roland Park|39.360|-76.635
+Remington|39.320|-76.625
+Fells Point|39.283|-76.593
+Canton|39.282|-76.570
+Highlandtown|39.290|-76.550
+Patterson Park|39.290|-76.580
+Federal Hill|39.277|-76.612
+Locust Point|39.270|-76.590
+Pigtown|39.280|-76.640
+Cherry Hill|39.250|-76.620
+== WI|Milwaukee
+Downtown Milwaukee|43.039|-87.907
+Third Ward|43.032|-87.905
+Walker's Point|43.020|-87.915
+Brady Street|43.052|-87.897
+East Side|43.060|-87.885
+Riverwest|43.075|-87.900
+Bay View|42.995|-87.895
+Bronzeville|43.057|-87.930
+Lindsay Heights|43.065|-87.935
+Sherman Park|43.070|-87.960
+Washington Heights|43.065|-87.985
+Story Hill|43.040|-87.990
+Layton Park|42.985|-87.960
+== NM|Albuquerque
+Downtown Albuquerque|35.085|-106.650
+EDo|35.090|-106.640
+Old Town|35.097|-106.670
+Barelas|35.065|-106.640
+Nob Hill|35.080|-106.615
+University|35.085|-106.620
+Uptown|35.105|-106.585
+Northeast Heights|35.130|-106.540
+North Valley|35.130|-106.650
+South Valley|35.020|-106.670
+West Side|35.130|-106.730
+Taylor Ranch|35.160|-106.710
+Four Hills|35.050|-106.500
+== AZ|Tucson
+Downtown Tucson|32.222|-110.970
+Armory Park|32.215|-110.970
+University|32.230|-110.955
+Sam Hughes|32.235|-110.940
+Midtown|32.235|-110.935
+Catalina Foothills|32.320|-110.900
+Casas Adobes|32.340|-111.010
+Flowing Wells|32.280|-110.995
+East Side|32.220|-110.850
+Tanque Verde|32.250|-110.760
+Rita Ranch|32.100|-110.780
+Southeast Tucson|32.150|-110.800
+== CA|Sacramento
+Downtown Sacramento|38.581|-121.494
+Old Sacramento|38.585|-121.505
+Midtown|38.575|-121.470
+East Sacramento|38.570|-121.440
+Land Park|38.545|-121.500
+Curtis Park|38.545|-121.480
+Oak Park|38.540|-121.460
+Tahoe Park|38.540|-121.440
+River Park|38.567|-121.425
+Pocket|38.490|-121.540
+Greenhaven|38.505|-121.520
+Natomas|38.650|-121.500
+North Sacramento|38.630|-121.460
+South Sacramento|38.490|-121.450
+== MO|Kansas City
+Downtown Kansas City|39.100|-94.580
+River Market|39.110|-94.575
+Crossroads|39.085|-94.583
+Midtown|39.060|-94.585
+Westport|39.052|-94.595
+Country Club Plaza|39.040|-94.590
+Hyde Park|39.060|-94.570
+Brookside|38.990|-94.590
+Waldo|38.980|-94.590
+Armour Hills|39.010|-94.590
+18th & Vine|39.090|-94.560
+Northland|39.250|-94.570
+South Kansas City|38.950|-94.560
+== GA|Atlanta
+Downtown Atlanta|33.755|-84.390
+Midtown|33.783|-84.383
+Buckhead|33.838|-84.380
+Atlantic Station|33.791|-84.397
+Ansley Park|33.795|-84.378
+Virginia-Highland|33.782|-84.355
+Poncey-Highland|33.771|-84.352
+Old Fourth Ward|33.766|-84.365
+Inman Park|33.757|-84.352
+Little Five Points|33.764|-84.349
+Reynoldstown|33.748|-84.350
+Grant Park|33.738|-84.370
+East Atlanta|33.740|-84.345
+Kirkwood|33.752|-84.320
+West End|33.737|-84.412
+Castleberry Hill|33.748|-84.400
+Westview|33.745|-84.440
+Cascade Heights|33.720|-84.470
+== FL|Miami
+Downtown Miami|25.775|-80.195
+Brickell|25.760|-80.195
+Overtown|25.790|-80.200
+Edgewater|25.800|-80.190
+Wynwood|25.800|-80.199
+Design District|25.813|-80.193
+Little Haiti|25.830|-80.190
+Little Havana|25.768|-80.220
+Coral Way|25.752|-80.250
+Coconut Grove|25.727|-80.243
+Allapattah|25.810|-80.220
+Liberty City|25.835|-80.230
+Flagami|25.760|-80.300
+Morningside|25.835|-80.180
+== NC|Raleigh
+Downtown Raleigh|35.778|-78.638
+Glenwood South|35.790|-78.645
+Oakwood|35.790|-78.625
+Boylan Heights|35.770|-78.655
+Cameron Village|35.790|-78.660
+Hayes Barton|35.800|-78.625
+Five Points|35.810|-78.640
+Midtown|35.850|-78.650
+North Hills|35.838|-78.640
+Crabtree|35.840|-78.680
+West Raleigh|35.790|-78.700
+North Raleigh|35.890|-78.620
+Brier Creek|35.920|-78.780
+Southeast Raleigh|35.760|-78.590
+== NE|Omaha
+Downtown Omaha|41.260|-95.940
+Old Market|41.255|-95.930
+Little Italy|41.245|-95.935
+Blackstone|41.260|-95.960
+Midtown|41.255|-95.970
+Dundee|41.265|-95.975
+Aksarben|41.240|-95.980
+Benson|41.290|-95.995
+Country Club|41.290|-95.990
+North Omaha|41.300|-95.950
+South Omaha|41.210|-95.950
+Regency|41.265|-96.030
+West Omaha|41.260|-96.150
+Millard|41.200|-96.120
+== MN|Minneapolis
+Downtown Minneapolis|44.978|-93.265
+North Loop|44.988|-93.275
+Northeast|45.010|-93.260
+Dinkytown|44.980|-93.235
+Cedar-Riverside|44.970|-93.245
+Seward|44.955|-93.235
+Phillips|44.955|-93.260
+Loring Park|44.968|-93.285
+Uptown|44.948|-93.298
+Whittier|44.955|-93.285
+Kingfield|44.930|-93.285
+Linden Hills|44.915|-93.320
+Powderhorn|44.935|-93.255
+Longfellow|44.940|-93.215
+Nokomis|44.905|-93.245
+Camden|45.040|-93.300
+== FL|Tampa
+Downtown Tampa|27.950|-82.457
+Channelside|27.945|-82.447
+Ybor City|27.962|-82.440
+Tampa Heights|27.965|-82.460
+Seminole Heights|27.995|-82.460
+Hyde Park|27.935|-82.470
+Davis Islands|27.925|-82.455
+South Tampa|27.915|-82.490
+Palma Ceia|27.930|-82.495
+Westshore|27.955|-82.520
+Carrollwood|28.050|-82.510
+University|28.060|-82.420
+New Tampa|28.100|-82.370
+== LA|New Orleans
+French Quarter|29.958|-90.064
+Treme|29.965|-90.070
+Marigny|29.963|-90.052
+Bywater|29.960|-90.040
+Central Business District|29.950|-90.070
+Warehouse District|29.945|-90.065
+Garden District|29.930|-90.085
+Irish Channel|29.930|-90.075
+Uptown|29.925|-90.110
+Carrollton|29.940|-90.130
+Mid-City|29.975|-90.100
+Gentilly|30.000|-90.060
+Lakeview|30.010|-90.110
+Algiers|29.930|-90.040
+New Orleans East|30.040|-89.960
+== OH|Cleveland
+Downtown Cleveland|41.499|-81.694
+Warehouse District|41.500|-81.700
+Ohio City|41.485|-81.710
+Tremont|41.480|-81.690
+Detroit-Shoreway|41.485|-81.725
+Edgewater|41.490|-81.740
+University Circle|41.510|-81.605
+Little Italy|41.510|-81.595
+Glenville|41.540|-81.610
+Collinwood|41.560|-81.570
+Slavic Village|41.465|-81.640
+Old Brooklyn|41.440|-81.730
+West Park|41.440|-81.790
+Kamm's Corners|41.450|-81.815
+== PA|Pittsburgh
+Downtown Pittsburgh|40.441|-79.996
+Strip District|40.452|-79.980
+North Shore|40.447|-80.010
+Lawrenceville|40.470|-79.960
+Bloomfield|40.463|-79.950
+East Liberty|40.462|-79.925
+Shadyside|40.455|-79.935
+Oakland|40.442|-79.955
+Squirrel Hill|40.435|-79.920
+Greenfield|40.425|-79.940
+South Side|40.428|-79.970
+Mount Washington|40.430|-80.010
+Brookline|40.395|-80.020
+Highland Park|40.480|-79.920
+== FL|Orlando
+Downtown Orlando|28.540|-81.380
+Thornton Park|28.545|-81.365
+Lake Eola Heights|28.545|-81.370
+Mills 50|28.555|-81.365
+Milk District|28.550|-81.355
+College Park|28.575|-81.395
+Audubon Park|28.570|-81.340
+Baldwin Park|28.570|-81.330
+Conway|28.480|-81.340
+Lake Nona|28.390|-81.260
+Dr. Phillips|28.450|-81.490
+International Drive|28.430|-81.470
+Metro West|28.510|-81.470
+Southchase|28.400|-81.360
+== MO|Saint Louis
+Downtown St. Louis|38.627|-90.199
+Soulard|38.610|-90.205
+Lafayette Square|38.615|-90.220
+Benton Park|38.600|-90.220
+Tower Grove|38.610|-90.255
+Shaw|38.610|-90.250
+The Hill|38.617|-90.275
+Dogtown|38.625|-90.300
+Central West End|38.645|-90.260
+Forest Park Southeast|38.630|-90.260
+Cherokee Street|38.595|-90.235
+Bevo Mill|38.590|-90.275
+South City|38.580|-90.270
+North City|38.690|-90.240
+== OH|Cincinnati
+Downtown Cincinnati|39.103|-84.512
+Over-the-Rhine|39.110|-84.515
+Mount Adams|39.108|-84.490
+Walnut Hills|39.125|-84.480
+Clifton|39.140|-84.520
+Northside|39.160|-84.540
+Hyde Park|39.140|-84.440
+Oakley|39.155|-84.430
+Mount Lookout|39.130|-84.420
+Madisonville|39.150|-84.410
+Pleasant Ridge|39.180|-84.430
+College Hill|39.200|-84.550
+Price Hill|39.110|-84.560
+Westwood|39.150|-84.600

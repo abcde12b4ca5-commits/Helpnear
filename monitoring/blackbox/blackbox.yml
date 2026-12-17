@@ -1,0 +1,14 @@
+modules:
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      valid_status_codes: []          # empty = any 2xx counts as success
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      follow_redirects: true
+      fail_if_not_ssl: true           # an http:// answer (or a lost certificate) is a failure
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: true
+      headers:
+        User-Agent: HelpnearMonitoring/1.0 (+uptime probe)

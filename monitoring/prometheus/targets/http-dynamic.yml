@@ -1,0 +1,5 @@
+# Pages rendered by a Cloudflare Pages Function (they count against the free daily Functions quota). Probed every 60 s.
+- targets:
+    - https://helpnear.pages.dev/blog
+    - https://helpnear.pages.dev/sitemap-blog.xml
+  labels: { service: website, kind: dynamic }
