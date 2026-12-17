@@ -8,6 +8,7 @@ const HowItWorks = lazy(() => import('./pages/HowItWorks'))
 const Legal = lazy(() => import('./pages/Legal'))
 const Login = lazy(() => import('./pages/Login'))
 const Signup = lazy(() => import('./pages/Signup'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
 const Onboarding = lazy(() => import('./pages/Onboarding'))
 const MyProfile = lazy(() => import('./pages/MyProfile'))
 const NewRequest = lazy(() => import('./pages/NewRequest'))
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="/legal/:id" element={<Legal />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/auth/google" element={<GoogleReturn />} />
         <Route path="/auth-check" element={<AuthCheck />} />
         <Route path="/invite" element={<RequireAnyRole><Invite /></RequireAnyRole>} />

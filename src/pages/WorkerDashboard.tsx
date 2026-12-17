@@ -100,7 +100,7 @@ export default function WorkerDashboard() {
               {place && (
                 <div className="mt-3 space-y-2 rounded-xl border border-ln p-3 text-sm">
                   <p><strong>Address:</strong> {place.addressDetails}</p>
-                  <p><strong>Landmark:</strong> {place.landmark}</p>
+                  {place.landmark && <p><strong>How to find them:</strong> {place.landmark}</p>}
                   <Suspense fallback={<div className="hn-map" aria-busy="true" />}>
                     <MapPicker center={{ lat: place.pinLat, lng: place.pinLng }} value={{ lat: place.pinLat, lng: place.pinLng }} readOnly zoom={17} label="Map: the client's home" />
                   </Suspense>

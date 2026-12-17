@@ -26,6 +26,12 @@ export interface Env {
   DODO_PRODUCT_ID?: string
   DODO_ENV?: string
   DODO_MIN_CENTS?: string
+  /** E-mail fallback (optional). Secret RESEND_API_KEY (resend.com) and variable EMAIL_FROM, for example `Helpnear <alerts@yourdomain.com>` (the domain must be verified at Resend).
+   *  When both are set, a person who has NO phone/computer alerts turned on gets the same notification by e-mail instead of hearing nothing. Off when either is missing. */
+  RESEND_API_KEY?: string
+  EMAIL_FROM?: string
+  /** Set to 'true' to also e-mail workers about new requests near them (off by default: it can use up a free e-mail quota fast). */
+  EMAIL_NEW_REQUESTS?: string
   FIREBASE_SA_JSON: string
   TURNSTILE_SECRET: string
   FIREBASE_PROJECT_ID: string

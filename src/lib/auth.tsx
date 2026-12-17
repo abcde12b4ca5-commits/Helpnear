@@ -10,6 +10,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithCredential,
@@ -40,6 +41,8 @@ interface AuthState {
   finishOwnGoogleReturn: (hash: string, step: (s: string) => void) => Promise<void>
   signOut: () => Promise<void>
   resendVerification: () => Promise<void>
+  /** Sends Firebase's own password-reset e-mail. Never says whether the address has an account. */
+  resetPassword: (email: string) => Promise<void>
   refresh: () => Promise<void>
 }
 
@@ -228,6 +231,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async signOut() { await fbSignOut(auth) },
     async resendVerification() { if (auth.currentUser) await sendEmailVerification(auth.currentUser) },
+    async resetPassword(email) {
+      ensureAppCheck()
+      try { await sendPasswordResetEmail(auth, email.trim()) } catch (e) {
+        // An unknown address must look exactly like a known one, so nobody can use this form to find out who has an account.
+        const code = (e as { code?: string }).code
+        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') return
+        throw e
+      }
+    },
     async refresh() {
       if (!auth.currentUser) return
       await auth.currentUser.reload()

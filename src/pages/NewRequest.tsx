@@ -118,7 +118,7 @@ export default function NewRequest() {
     if (!pin) { setError('Tap the map to mark your home. Only the worker you agree with will see it.'); return }
     if (haversineMiles(place.lat, place.lng, pin.lat, pin.lng) > MAX_PIN_MILES) { setError(`The pin is too far from ${place.city}. Move it to your home, or choose the right city.`); return }
     if (addressDetails.trim().length < 10) { setError('Write the address details (street, building, floor, gate or apartment).'); return }
-    if (landmark.trim().length < 3) { setError('Add a landmark so the worker can find you (for example "blue gate next to the pharmacy").'); return }
+    if (landmark.trim() && landmark.trim().length < 3) { setError('Please write a little more in the "how to find you" box, or leave it empty.'); return }
     const contactProblem = firstContactProblem({ 'Address details': addressDetails, Landmark: landmark, Budget: budget, ...Object.fromEntries(positions.flatMap((p, i) => [[`Title ${i + 1}`, p.title], [`Details ${i + 1}`, p.description]])) })
     if (contactProblem) { setError(contactProblem); return }
     if (total > MAX_TOTAL_WORKERS) { setError(`You can ask for at most ${MAX_TOTAL_WORKERS} workers in one post.`); return }
@@ -166,7 +166,6 @@ export default function NewRequest() {
   if (!when) missing.push('date and time')
   if (!pin) missing.push('your home on the map')
   if (addressDetails.trim().length < 10) missing.push(`address details (${addressDetails.trim().length}/10 characters)`)
-  if (landmark.trim().length < 3) missing.push('a landmark')
   return (
     <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1fr_20rem]">
     <form onSubmit={submit} className="space-y-5">
@@ -260,15 +259,15 @@ export default function NewRequest() {
         <Field label="Address details" htmlFor="addr" hint="Street, building, floor, apartment, gate or entrance. At least 10 characters.">
           <textarea id="addr" required minLength={10} maxLength={300} rows={3} className={input} value={addressDetails} onChange={(e) => setAddressDetails(e.target.value)} />
         </Field>
-        <Field label="A landmark that is easy to spot" htmlFor="landmark" hint='For example: "white house with a red door, across from the school".'>
-          <input id="landmark" required minLength={3} maxLength={150} className={input} value={landmark} onChange={(e) => setLandmark(e.target.value)} />
+        <Field label="How to find you (optional)" htmlFor="landmark" hint='Only if it helps, for example: "side gate, ring the bell" or "building B, parking behind".'>
+          <input id="landmark" minLength={3} maxLength={150} className={input} value={landmark} onChange={(e) => setLandmark(e.target.value)} />
         </Field>
       </section>
       <div className="max-w-xs"><Field label="Budget (optional)" htmlFor="budget"><input id="budget" maxLength={40} placeholder="e.g. $100-$150" className={input} value={budget} onChange={(e) => setBudget(e.target.value)} /></Field></div>
       {missing.length > 0 && <p role="status" className="max-w-xl rounded-xl bg-bg p-3 text-sm text-mu"><b>Still needed to post:</b> {missing.join(' · ')}</p>}
       <div ref={errRef}><ErrorBox message={error} /></div>
       <button className={`${btn} hn-btn-lg`} disabled={busy}>{busy ? 'Posting...' : positions.length > 1 ? `Post ${positions.length} worker groups` : 'Post request'}</button>
-      <p className="max-w-xl text-xs text-mu">By posting you agree to be at the address at the chosen time. Helpnear does not share phone numbers or emails: you and the worker agree the price and the work here, and the worker reaches you at the address.</p>
+      <p className="max-w-xl text-xs text-mu">By posting you agree to be at the address at the chosen time. Helpnear does not share phone numbers or emails: you and the worker agree the price and the details here in the app, and the worker comes to the address.</p>
     </form>
     <aside className={`${card} hn-in h-max space-y-3 lg:sticky lg:top-24`} style={{ ['--i' as string]: 3 }} aria-label="Summary">
       <Pill tone="y">Summary</Pill>

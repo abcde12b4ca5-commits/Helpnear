@@ -109,7 +109,8 @@ describe('notificationTarget', () => {
     ['new_request', 'r1', 'worker', '/feed'],
     ['system', 'account', 'worker', '/dashboard'], ['system', 'account', 'client', '/my-requests'],
     ['system', 'r1', 'worker', '/dashboard'], ['system', 'r1', 'client', '/my-requests'],
-    ['system', 'article-failed', 'client', '/admin'],
+    ['system', 'article-failed', 'client', '/admin#Articles'],
+    ['system', 'article-draft-furniture-assembly-cost', 'client', '/admin#Articles'],
   ] as const)('%s (%s) for a %s goes to %s', (type, requestId, role, to) => {
     expect(notificationTarget(n('x', type, requestId), role)).toEqual({ to, external: false })
   })

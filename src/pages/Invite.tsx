@@ -34,7 +34,7 @@ export default function Invite() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Invite & earn" sub="Share Helpnear with a client or a worker. When their first job is confirmed, you both get a discount on future platform fees." />
+      <PageHeader title="Invite & earn" sub="Share Helpnear with a client or a worker. When their first job is confirmed and our team approves it, you get extra free jobs added to your account." />
       {!cfg.referralEnabled && <p className={`${card} text-sm`} role="status">The invite program is not open yet. Check back soon.</p>}
       {cfg.referralEnabled && (
         <>

@@ -116,11 +116,11 @@ export const legal = [
 
 5. Prohibited services and content. You may not request or offer services that require a license you do not hold, illegal services, or services listed as unavailable on ${BRAND}. No harassment, fraud or misleading content.
 
-6. Contact details. Contact details are shared only with workers who claim a request. Do not misuse them.
+6. Addresses and contact details. A worker sees only the general area of a request until the client agrees to that worker's price. After that, the worker sees the exact address and map pin for that job. ${BRAND} does not share phone numbers or email addresses between users. Do not misuse an address you receive, and do not use the service to collect other people's contact details.
 
 7. Moderation and termination. We may remove content and suspend accounts that violate these terms or the Community Guidelines.
 
-8. Future fees. ${BRAND} is free at launch. We may introduce optional fees later with advance notice.
+8. Fees. ${BRAND} is free at launch. We may later give each person a free allowance of jobs and then offer job packages (a set number of jobs for a fixed price, paid to ${BRAND}, never to the other user). A job counts when a worker accepts a request, and a cancelled job is given back. We will show prices before you buy and give advance notice before charging. Fees are not a payment for the work itself, which you settle directly with the other user.
 
 9. Disclaimers and liability. The service is provided "as is". To the extent allowed by law, ${BRAND} is not liable for disputes, damages or losses between users. [ATTORNEY: limitation of liability wording]
 
@@ -131,13 +131,13 @@ export const legal = [
   {
     id: 'privacy', title: 'Privacy Policy', version: '0.1-draft', isDraft: true,
     body: DRAFT +
-`What we collect: name, email, area (zone and optional ZIP code), request details, and the contact details you choose to provide for a request. We do not collect Social Security numbers, payment cards, bank details or precise geolocation.
+`What we collect: name, email, area (zone and optional ZIP code), request details, the exact address and map pin you enter for a job (this is precise location data), small photos you attach to a job, and the device addresses needed to send you notifications. We do not collect Social Security numbers. Payments for job packages, if they are turned on, are handled by a payment provider; we do not store card numbers.
 
 How we use it: to run the service, match requests with workers, prevent abuse and communicate with you.
 
-Who sees it: your contact details for a request are shown only to you and to workers who claim that request. Worker profiles are visible to signed-in users.
+Who sees it: workers see the general area of a request. The exact address, map pin and job photos are shown only to you and to the worker you agree to. We do not share phone numbers or email addresses between users. Worker profiles are visible to signed-in users.
 
-Service providers: we use Google Firebase (authentication and database) and Cloudflare (hosting).
+Service providers: we use Google Firebase (authentication, database and notifications), Cloudflare (hosting and server functions), a payment provider for job packages if they are turned on, an email service to send notifications to people who have no phone alerts turned on, and Cloudflare Web Analytics for cookie-free visit counts.
 
 Your choices: contact us to access, correct or delete your information. [ATTORNEY: California and Texas privacy rights, retention, cookies, children]
 

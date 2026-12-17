@@ -136,7 +136,8 @@ async function notifyOwner(env: Env, kind: 'published' | 'draft' | 'failed', tit
       if (res.ok) created = true // a 409 means this exact notification already exists
     }
     if (created && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
-      const link = published && env.SITE_URL ? `\n${env.SITE_URL.replace(/\/$/, '')}/blog/${slug}` : ''
+      const site = (env.SITE_URL ?? '').replace(/\/$/, '')
+      const link = !site ? '' : published ? `\n${site}/blog/${slug}` : draft ? `\n${site}/admin#Articles` : '' // a draft has no public page yet: the link goes to the review screen
       await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: `${published ? '✅' : draft ? '📝' : '⚠️'} ${message}${link}`, disable_web_page_preview: false }) })
     }
   } catch { /* the article itself is already saved; a missing notification must not undo it */ }

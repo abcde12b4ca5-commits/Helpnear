@@ -20,6 +20,7 @@ vi.mock('../../src/lib/reviews', () => ({ getRatings: (...a: unknown[]) => h.get
 vi.mock('../../src/components/MapPicker', () => ({ default: ({ label }: { label: string }) => <div data-testid="map">{label}</div> }))
 vi.mock('../../src/components/UsageMeter', () => ({ default: ({ side }: { side: string }) => <div data-testid="meter">{side}</div> }))
 vi.mock('../../src/components/InviteCard', () => ({ default: () => null }))
+vi.mock('../../src/components/PushPrompt', () => ({ default: ({ variant, reason }: { variant?: string; reason?: string }) => <p data-testid="push">{variant}:{reason}</p> }))
 vi.mock('../../src/components/WorkerSummary', () => ({ default: () => <p>SUMMARY</p> }))
 vi.mock('../../src/components/ReportButton', () => ({ default: ({ targetId }: { targetId: string }) => <i>REPORT {targetId}</i> }))
 vi.mock('../../src/components/RateWorker', () => ({ default: ({ workerId }: { workerId: string }) => <p>RATE {workerId}</p> }))
@@ -122,6 +123,10 @@ describe('MyRequests', () => {
   const rq = (o = {}) => ({ id: 'q1', title: 'Fix sink', categoryName: 'Plumbing', city: 'Austin', state: 'TX', area: '', description: 'd', urgency: 'asap', budgetRange: '', status: 'open', claimsCount: 1, workersNeeded: 1, scheduledAt: null, ...o })
   const cl = (o = {}) => claim({ requestId: 'q1', ...o })
   beforeEach(() => { h.auth = { user: { uid: 'c1' } }; h.req.getMyRequests.mockResolvedValue(page([rq()])); h.req.getRequestClaims.mockResolvedValue([cl()]) })
+  it('asks the client to turn on phone alerts, with a reason about prices and finished jobs', async () => {
+    await mount(<MyRequests />); await vi.waitFor(() => expect(text()).toContain('Fix sink'))
+    expect(q('[data-testid="push"]')?.textContent).toContain('card:Know the moment a worker sends you a price')
+  })
   it('loads the requests and each one\'s offers, with the worker\'s rating (or "New")', async () => {
     h.getRatings.mockResolvedValue({ w1: { average: 4.66, count: 3 } }); await mount(<MyRequests />)
     expect(h.req.getMyRequests).toHaveBeenCalledWith('c1', null); expect(h.req.getRequestClaims).toHaveBeenCalledWith('q1'); expect(text()).toContain('Fix sink'); expect(text()).toContain('4.7 ★ (3)'); expect(q<HTMLAnchorElement>('a[href="/worker/w1?request=q1"]')!.textContent).toBe('Sam'); expect(text()).toContain('Price: $50.00')
@@ -189,6 +194,10 @@ describe('Feed ("Requests for you")', () => {
   const worker = { displayName: 'Sam', workMode: 'radius', radiusMiles: 25, lat: 30.27, lng: -97.74, cities: [], matchKeys: ['k'] }
   beforeEach(() => { n += 1; h.auth = { user: { uid: `wf${n}` }, worker, verified: true }; h.req.loadFeed.mockResolvedValue({ items: [rq(), rq({ id: 'a2', title: 'Mow lawn', categoryName: 'Lawn', area: '' })], state: { cursor: 'c1' }, done: true }); h.req.getDeclined.mockResolvedValue([]); h.req.getClaimedIds.mockResolvedValue([]); h.req.saveClaimedIds.mockResolvedValue(undefined) })
   const row = (t: string) => qa('ul li button').find((b) => b.textContent?.includes(t)) ?? null
+  it('asks the worker to turn on phone alerts so new requests are heard first', async () => {
+    await mount(<Feed />)
+    expect(q('[data-testid="push"]')?.textContent).toContain('card:Hear about new requests near you')
+  })
   it('lists matching requests with the distance, and shows the first one\'s details', async () => {
     await mount(<Feed />); expect(qa('ul li')).toHaveLength(2); expect(row('Fix sink')!.textContent).toMatch(/\d+ mi/); expect(q('section h2')!.textContent).toBe('Fix sink'); expect(text()).toContain('Zilker, Austin, TX'); expect(text()).toContain('Budget $100'); expect(text()).toContain('Workers 0 of 2')
     await click(row('Mow lawn')); expect(q('section h2')!.textContent).toBe('Mow lawn')

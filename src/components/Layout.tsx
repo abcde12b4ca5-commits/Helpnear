@@ -176,7 +176,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         )}
       </header>
       <VerifyBanner />
-      {user && profile && pathname !== '/notifications' && <PushPrompt uid={user.uid} />}
+      {user && profile && !['/notifications', '/my-requests', '/feed'].includes(pathname) && <PushPrompt uid={user.uid} />}
       {profile?.frozenUntil && profile.frozenUntil.toMillis() > mountedAt && (
         <div className="bg-danger-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-danger-tx" role="alert">
           Your account is limited until {profile.frozenUntil.toDate().toLocaleDateString('en-US')}{profile.frozenReason ? `: ${profile.frozenReason}` : '.'} You cannot {profile.role === 'worker' ? 'accept new requests' : 'post new requests'} until then. Contact support if you think this is a mistake.
@@ -194,6 +194,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <p>
             <a href="/services/">Services</a> · <a href="/locations/">Cities</a> · <Link to="/how-it-works/">How it works</Link> · <a href="/pricing/">Pricing</a> · <a href="/blog">Blog</a><br />
             {!user && <><Link to="/signup">Need a worker? Post a job</Link> · </>}<Link to="/legal/terms">Terms</Link> · <Link to="/legal/privacy">Privacy</Link> · <Link to="/legal/guidelines">Community Guidelines</Link> · <Link to="/legal/disclaimer">Disclaimer</Link>{user && <InviteLink footer />} <InstallButton variant="footer" />
+           {/@/.test(brand.supportEmail) && <> · <a href={`mailto:${brand.supportEmail}`}>Contact</a> · <a href={`mailto:${brand.supportEmail}?subject=${encodeURIComponent('Delete my account')}&body=${encodeURIComponent('Please delete my account and my data. The email on my account is: ')}`}>Delete my account</a></>}
           </p>
         </div>
       </footer>

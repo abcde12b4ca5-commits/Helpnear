@@ -36,6 +36,17 @@ describe('admin redesign renders (server side)', () => {
     for (const t of ['لوحة المعلومات', 'المراجعة', 'النزاعات', 'المستخدمون', 'الخدمات', 'المقالات', 'الصفحات القانونية', 'الإعدادات', 'التغطية', 'سجل الإجراءات']) expect(html, t).toContain(t)
     expect(html).toContain('aria-selected="true"')
   })
+  it('opens the tab named in the address (a notification about an article draft leads to /admin#Articles), and ignores anything else', async () => {
+    const { default: Admin } = await import('../../src/pages/Admin')
+    const selected = (hash: string) => {
+      const html = renderToString(createElement(MemoryRouter, { initialEntries: [`/admin${hash}`] }, createElement(Admin)))
+      const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*aria-selected="(true|false)"[^>]*>(.*?)<\/button>/g)]
+      return tabs.filter((m) => m[1] === 'true').map((m) => m[2].replace(/<[^>]*>/g, ''))
+    }
+    expect(selected('#Articles')).toContain('المقالات')
+    expect(selected('#Articles')).not.toContain('لوحة المعلومات')
+    for (const h of ['', '#NotATab', '#%E0%A4%A']) expect(selected(h)).toContain('لوحة المعلومات') // a broken escape must not crash the panel either
+  })
   it('renders the dashboard automation card from the settings it is given', async () => {
     const { default: Dashboard } = await import('../../src/pages/admin/Dashboard')
     const auto = { mode: 'publish', everyDays: 1, perDay: 3, perTitle: 1, topics: ['a', 'b'], lastPublishedSlug: 'house-cleaning-cost', lastPublishedTitle: 'House Cleaning Cost', lastPublishedAt: { toDate: () => new Date('2026-11-22T10:07:00Z') }, lastRunAt: { toDate: () => new Date() } } as const

@@ -52,5 +52,5 @@ otherwise every Egyptian buyer who is offered local pricing will pay and not be 
 
 Known limits that remain (not fixed in code, on purpose):
 - A refund or chargeback at Dodo does not take the jobs back (the webhook event names were not verified against a live account, so no guess was coded).
-- Dodo's fee is 4% + 40 cents per transaction, so keep the cheapest pack at $5 or more (the Worker default `DODO_MIN_CENTS` is 100; set it to 500 as a variable).
+- Dodo's fee is 4% + 40 cents per transaction, so keep the cheapest pack at $5 or more (the Worker default `DODO_MIN_CENTS` is now 500; lower it only if your Dodo product allows and you accept the loss on small packs).
 - Cancelling after the price was agreed gives the job back but also creates a `late_cancel` strike (see `worker/src/policy.ts`); this deters, it does not make cheating impossible.

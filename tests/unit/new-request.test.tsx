@@ -76,7 +76,7 @@ describe('NewRequest: loading and layout', () => {
     h.getCategories.mockRejectedValueOnce(new Error('offline')); await mount(); expect(alertText()).toBe('offline'); expect(q('form')).toBeNull()
   })
   it('lists everything still needed, and clears the list item by item', async () => {
-    await mount(); expect(text()).toContain('Still needed to post: service · title (5+ characters) · details (0/20 characters) · date and time · your home on the map · address details (0/10 characters) · a landmark')
+    await mount(); expect(text()).toContain('Still needed to post: service · title (5+ characters) · details (0/20 characters) · date and time · your home on the map · address details (0/10 characters)')
     await click(button('Handyman')); await type(q('#t-1'), 'Fix tap'); expect(text()).not.toContain('service ·'); expect(text()).not.toContain('title (5+')
   })
   it('the summary shows where, groups, workers, when and that it is free', async () => {
@@ -152,9 +152,9 @@ describe('NewRequest: checks before posting', () => {
   it('asks for the area when the city has neighborhoods, before anything else about the home', async () => {
     h.areas = [{ name: 'Zilker', lat: 40, lng: -80 }]; await mount(); await click(q('[data-pick]')); h.when = inDays(3); await click(q('[data-when]')); await expectError('Choose your area in Austin')
   })
-  it('asks for the pin, the address details and the landmark', async () => {
+  it('asks for the pin and the address details, and refuses a landmark that is too short (it is optional)', async () => {
     await mount(); await click(q('[data-pick]')); h.when = inDays(3); await click(q('[data-when]')); await expectError('Tap the map to mark your home')
-    await click(q('[data-map]')); await type(q('#addr'), 'short'); await expectError('Write the address details'); await type(q('#addr'), '12 Oak Street, apt 3'); await type(q('#landmark'), 'ab'); await expectError('Add a landmark')
+    await click(q('[data-map]')); await type(q('#addr'), 'short'); await expectError('Write the address details'); await type(q('#addr'), '12 Oak Street, apt 3'); await type(q('#landmark'), 'ab'); await expectError('write a little more')
   })
   it('blocks phone numbers, e-mails and links anywhere in the form', async () => {
     await mount(); await fillValid(); await type(q('#d-1'), 'Call me on 512-555-0199 to talk about the tap'); await submit(); expect(alertText()).not.toBe(''); expect(h.createRequests).not.toHaveBeenCalled()

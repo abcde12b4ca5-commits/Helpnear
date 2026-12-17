@@ -11,7 +11,7 @@
 10. Recruit workers BEFORE advertising to clients, city by city. Admin > Coverage shows which states have open requests and no workers.
 11. Check Spark limits at firebase.google.com/pricing and decide on Turnstile/App Check.
 12. Set `SITE_URL` (and `VITE_FIREBASE_PROJECT_ID`) as Cloudflare Pages build variables so the sitemap, canonicals and prerendered catalog are correct. Submit `/sitemap.xml` in Google Search Console.
-13. Turn chat on from Admin > Settings only after you have tested it and reviewed the privacy text. It is OFF by default.
+13. (Chat was removed on purpose; there is nothing to turn on. See docs/decisions.md D7.)
 14. (Removed: there are no per-area pages any more.)
 15. Create Firestore index prompts: if the console shows an index link for any query, open it once (the needed ones are already in firestore.indexes.json).
 16. (Optional, recommended before launch) Deploy the edge worker for Turnstile/App Check/push: follow worker/README.md. Test with enforcement OFF first.
