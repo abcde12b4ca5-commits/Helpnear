@@ -5,7 +5,7 @@ import { docsUrl, fsFetch, fsString, type Env, type FsFields, type ServiceAccoun
 export const VIBRATE = [120, 60, 120, 60, 240]
 
 /** Sends one notification to every stored device token of a user (max pageSize). Removes tokens FCM says are stale. */
-export async function pushToUser(sa: ServiceAccount, env: Env, userId: string, title: string, body: string, link: string, pageSize = 20): Promise<number> {
+export async function pushToUser(sa: ServiceAccount, env: Env, userId: string, title: string, body: string, link: string, pageSize = 20, emailFallback = true): Promise<number> {
   const tokensRes = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/users/${userId}/tokens?pageSize=${pageSize}`)
   if (!tokensRes.ok) return 0
   const docs = ((await tokensRes.json()) as { documents?: { name: string; fields?: FsFields }[] }).documents ?? []
@@ -22,7 +22,36 @@ export async function pushToUser(sa: ServiceAccount, env: Env, userId: string, t
     if (res.ok) sent++
     else if (res.status === 404 || res.status === 400) await fsFetch(sa, `https://firestore.googleapis.com/v1/${d.name}`, { method: 'DELETE' }) // stale token
   }
+  // Nobody heard it on a device (no alerts turned on, or every saved device was stale): send it by e-mail so the news is not lost.
+  if (sent === 0 && emailFallback) sent += (await emailToUser(sa, env, userId, title, body, link)) ? 1 : 0
   return sent
+}
+
+const EMAIL_OK = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,255}$/
+
+/** E-mails one user through Resend. Does nothing (and returns false) unless RESEND_API_KEY and EMAIL_FROM are set. Never throws:
+ *  a mail problem must not break the action behind it. Costs two subrequests (the user's profile and the send), so it is used only
+ *  when a push reached nobody. The message carries the same short text as the push and never an address or a phone number. */
+export async function emailToUser(sa: ServiceAccount, env: Env, userId: string, title: string, body: string, link: string): Promise<boolean> {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return false
+  try {
+    const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/users/${userId}`)
+    if (!res.ok) return false
+    const email = fsString(((await res.json()) as { fields?: FsFields }).fields, 'email').trim()
+    if (!EMAIL_OK.test(email)) return false
+    const site = env.SITE_URL.replace(/\/+$/, '')
+    const text = `${body}\n\nOpen it here: ${link}\n\n---\nYou get this e-mail because you have a Helpnear account and no phone alerts turned on. Turn on alerts at ${site}/notifications and these e-mails stop.`
+    const send = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [email], subject: title.slice(0, 120), text }),
+    })
+    if (!send.ok) console.error('email failed', send.status)
+    return send.ok
+  } catch (e) {
+    console.error('email failed', e instanceof Error ? e.message : e)
+    return false
+  }
 }
 
 /** Pushes every admin's phone (the people listed in the admins collection). Capped so one event stays well inside the 50-subrequest limit
@@ -35,7 +64,7 @@ export async function pushToAdmins(sa: ServiceAccount, env: Env, title: string, 
     let sent = 0
     for (const d of docs) {
       const uid = d.name.split('/').pop() ?? ''
-      if (uid) sent += await pushToUser(sa, env, uid, title.slice(0, 80), body.slice(0, 140), `${env.SITE_URL}${path}`, 2)
+      if (uid) sent += await pushToUser(sa, env, uid, title.slice(0, 80), body.slice(0, 140), `${env.SITE_URL}${path}`, 2, false)
     }
     return sent
   } catch (e) {

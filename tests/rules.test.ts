@@ -306,6 +306,11 @@ describe('private location (the exact address)', () => {
     await assertFails(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, addressDetails: 'My place, whatsapp me please' }))
     await assertSucceeds(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, addressDetails: '14 Oak Street, 2nd floor, door B' }))
   })
+  it('lets the landmark be empty, but still refuses a one- or two-letter one', async () => {
+    const db = ctx('client1').firestore()
+    await assertSucceeds(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, landmark: '' }))
+    await assertFails(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, landmark: 'ab' }))
+  })
 })
 
 describe('no contact details in free text', () => {

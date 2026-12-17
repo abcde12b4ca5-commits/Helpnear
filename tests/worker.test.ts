@@ -330,6 +330,17 @@ describe('POST /push (client-side events) and /push-new', () => {
     expect(await res.json()).toEqual({ sent: 4, workers: 4 })
     expect(sent).toHaveLength(4)
   })
+  it('/push-new spreads the alerts: with more matching workers than the cap, different workers are chosen on different requests', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => cityWorker(`w${i}`, ['TX|Austin'], []))
+    const chosen = new Set<string>()
+    for (let n = 0; n < 6; n++) {
+      const sent = mock({ reqFields: austinReq(''), workerRows: rows })
+      await worker.fetch(post('/push-new', { requestId: REQ }, await authed()), { ...env(), MAX_NEW_PUSH: '4' })
+      expect(sent).toHaveLength(4)
+      chosen.add(sent.map((m) => String(m.title)).join('|') + JSON.stringify(sent.map((m) => m.token)))
+    }
+    expect(chosen.size).toBeGreaterThan(1) // the same four every time would mean the same workers always hear first
+  })
   it('pushes the client when the worker changes the price, and says so', async () => {
     const sent = mock({ claimStatus: 'accepted' })
     const res = await worker.fetch(post('/push', { requestId: REQ, event: 'quote_updated' }, await authed({ user_id: 'worker9', sub: 'worker9' })), env())

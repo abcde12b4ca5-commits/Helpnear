@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import PageHeader from '../components/PageHeader'
+import PushPrompt from '../components/PushPrompt'
 import InviteCard from '../components/InviteCard'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
@@ -113,6 +114,7 @@ export default function MyRequests() {
       <PageHeader title="My requests" sub="Compare offers from workers, agree on the price and confirm finished work.">
         <button className={btnGhost} onClick={() => { void load(null, true); reloadStats() }}>Refresh</button><Link to="/post" className={btn}>New request</Link>
       </PageHeader>
+      {user && <PushPrompt uid={user.uid} variant="card" reason="Know the moment a worker sends you a price, and when your job is done." />}
       <InviteCard />
       <UsageMeter side="client" stats={stats} />
       <StatsGrid items={[

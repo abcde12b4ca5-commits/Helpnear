@@ -9,7 +9,10 @@ import { categories as seedCats } from '../firebase/seed/data.mjs'
 import { DETAIL, SECTION_TITLES } from './service-guides.mjs'
 
 const SITE = (process.env.SITE_URL || 'https://helpnear.pages.dev').replace(/\/$/, '')
-const BRAND = process.env.BRAND_NAME || JSON.parse(await readFile(new URL('../src/config/brand.json', import.meta.url), 'utf8')).name
+const BRAND_JSON = JSON.parse(await readFile(new URL('../src/config/brand.json', import.meta.url), 'utf8'))
+const BRAND = process.env.BRAND_NAME || BRAND_JSON.name
+/** "Contact" and "Delete my account" links for the footer, only once a real support e-mail is set in src/config/brand.json. */
+const CONTACT_LINKS = /^[^\s@<>"]+@[^\s@<>"]+$/.test(BRAND_JSON.supportEmail ?? '') ? ` · <a href="mailto:${BRAND_JSON.supportEmail}">Contact</a> · <a href="mailto:${BRAND_JSON.supportEmail}?subject=Delete%20my%20account">Delete my account</a>` : ''
 const CITIES = JSON.parse(await readFile(new URL('../src/shared/cities.json', import.meta.url), 'utf8'))
 const PROJECT = process.env.VITE_FIREBASE_PROJECT_ID
 const OUT = 'dist'
@@ -166,7 +169,7 @@ ${FONT_PRELOAD}
 <script type="application/ld+json">${JSON.stringify(jsonld)}</script></head>
 <body><nav aria-label="Main"><div class="w"><a href="/" class="logo" aria-label="${esc(BRAND)} home"><i aria-hidden="true">${LOGO}</i>${esc(BRAND_HEAD)}<em>${esc(BRAND_TAIL)}</em></a><a class="l" href="/services/">Services</a><a class="l" href="/how-it-works/">How it works</a><a class="l" href="/blog">Blog</a><a class="l" href="/login">Sign in</a><a class="cta y sm" href="/signup?role=worker">Join as a worker</a><button id=\"tg\" type=\"button\" aria-label=\"Switch between day and night mode\">◐</button></div><div class="w gb"><a href="/services/">Services</a><a href="/how-it-works/">How it works</a><a href="/blog">Blog</a><a href="/login">Sign in</a></div></nav>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
-<footer><p class="f fb">${esc(BRAND)}</p><p>${esc(DISCLAIMER)} Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p><p><a href="/pricing/">Pricing</a> · <a href="/locations/">Cities</a> · <a href="/blog">Blog</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a></p></footer>
+<footer><p class="f fb">${esc(BRAND)}</p><p>${esc(DISCLAIMER)} Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p><p><a href="/pricing/">Pricing</a> · <a href="/locations/">Cities</a> · <a href="/blog">Blog</a> · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal/guidelines">Community Guidelines</a> · <a href="/legal/disclaimer">Disclaimer</a>${CONTACT_LINKS}</p></footer>
 <script>document.getElementById('tg').addEventListener('click',function(){var n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('hn-theme',n)}catch(e){}})</script></body></html>`
 }
 
@@ -198,10 +201,10 @@ async function write(path, html) {
 const PRICING_FAQ = [
   [`Is ${BRAND} free for clients?`, `Yes. Posting a request and getting prices from local workers is free. You only pay the worker you choose, at the price you agree with them.`],
   [`Does ${BRAND} charge workers a fee?`, `At launch, workers can join, choose their services and areas, and send prices for free. ${BRAND} charges no platform fee on jobs.`],
-  [`Does ${BRAND} take a commission?`, `No. The platform fee on jobs is $0, and ${BRAND} does not handle the payment for a job, so there is nothing for it to take a cut of.`],
+  [`Does ${BRAND} take a commission?`, `No. At launch the platform fee on jobs is $0, and ${BRAND} does not handle the payment for a job, so it never takes a percentage of what you pay a worker.`],
   [`How do I pay a worker?`, `Directly. After you agree on the work and the price, you pay the worker yourself. ${BRAND} does not handle job payments.`],
   [`How much does a home job cost?`, `It depends on the job and the worker. Post a request with the details and workers near you reply with their own prices, so you can compare them.`],
-  [`Will the pricing change?`, `${BRAND} is free to use at launch. Pricing can change in the future, and the current terms are always in the Terms of Service.`],
+  [`Will the pricing change?`, `${BRAND} is free to use at launch. Later, each person may get a free allowance of jobs and then buy job packages (a set number of jobs for a fixed price), never a cut of your pay. Prices are shown before you buy, changes are announced in advance, and the current terms are always in the Terms of Service.`],
 ]
 await write('/pricing', page({
   title: `${BRAND} pricing | Free for clients and workers, no platform fee`,

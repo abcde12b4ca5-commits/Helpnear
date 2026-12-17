@@ -33,8 +33,8 @@ Review docs are rules-validated (owner of the request, worker must have claimed,
 ## D6. Notifications
 In-app only: written by the claiming worker inside the claim transaction (rules require the claim to exist). Unread count = one count query per page load. FCM push is NOT built: see docs/push-notifications-plan.md.
 
-## D7. Chat (Stage 2)
-Built and OFF by default (`config/app.chatEnabled=false`). One thread per request+worker, text only, 1000 chars, last 30 messages, listener only on the open thread, block, mute (local), report. Admin can read a thread only after a participant reports it (`reported=true`).
+## D7. Chat (removed)
+Chat was built and then removed on purpose: `firestore.rules` denies every read and write of `threads` and `messages`, and the app has no chat screen. Clients and workers do not talk directly; everything runs through the request, the agreed price and the notifications. `config/app.chatEnabled` in the seed is a leftover and does nothing. (Open product question: a short in-app message between the client and the accepted worker.)
 
 ## D8. SEO
 `npm run build` runs `scripts/prerender.mjs`: static HTML for /services/, each service, and service x area pages, plus sitemap.xml, robots.txt, llms.txt, JSON-LD (BreadcrumbList, FAQPage; no LocalBusiness, since we are not the contractor). Service pages are indexable. Area pages are `noindex` until `INDEX_ZONE_PAGES=true` (turn on when they carry real local content, to avoid thin/duplicate pages). Set `SITE_URL` to the real domain. No invented prices anywhere.

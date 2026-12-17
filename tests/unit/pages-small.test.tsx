@@ -187,6 +187,29 @@ describe('TermsGate', () => {
   })
 })
 
+describe('PushPrompt as a page card', () => {
+  const card = (reason = 'so you hear first') => <PushPrompt uid="u1" variant="card" reason={reason} />
+  it('shows the reason of the page, and asking again is allowed on every visit', async () => {
+    sessionStorage.clear(); h.pushStatus.mockResolvedValue('ask'); localStorage.setItem('hn:push-prompt-hidden', String(Date.now()))
+    await mount(card('so you hear first')); expect(text()).toContain('so you hear first'); expect(text()).toContain('Turn on alerts')
+  })
+  it('"Not now" hides the card for this browser session only, not for days', async () => {
+    sessionStorage.clear(); localStorage.clear(); h.pushStatus.mockResolvedValue('ask')
+    await mount(card()); await click(button('Not now')); expect(text()).toBe('')
+    expect(localStorage.getItem('hn:push-prompt-hidden')).toBeNull(); expect(sessionStorage.getItem('hn:push-card-hidden')).toBe('1')
+    unmount(); sessionStorage.clear(); await mount(card()); expect(text()).toContain('Turn on alerts')
+  })
+  it('tells a person who blocked alerts how to allow them, but the thin bar never nags them', async () => {
+    sessionStorage.clear(); h.pushStatus.mockResolvedValue('blocked')
+    await mount(card()); expect(text()).toContain('Alerts are blocked in your browser'); expect(q('a[href="/notifications"]')).not.toBeNull()
+    unmount(); await mount(<PushPrompt uid="u1" />); expect(text()).toBe('')
+  })
+  it('the thin bar now comes back after 3 days (it hid for a week before)', async () => {
+    h.pushStatus.mockResolvedValue('ask'); localStorage.setItem('hn:push-prompt-hidden', String(Date.now() - 2 * 86_400_000)); await mount(<PushPrompt uid="u1" />); expect(text()).toBe('')
+    unmount(); localStorage.setItem('hn:push-prompt-hidden', String(Date.now() - 4 * 86_400_000)); await mount(<PushPrompt uid="u1" />); expect(text()).toContain('Get alerts on your phone')
+  })
+})
+
 describe('PushPrompt', () => {
   it('stays hidden when alerts are on, blocked, unsupported, or the bar was hidden this week', async () => {
     for (const s of ['on', 'blocked', 'unsupported']) { h.pushStatus.mockResolvedValue(s); await mount(<PushPrompt uid="u1" />); expect(text()).toBe(''); unmount() }

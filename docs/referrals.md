@@ -1,6 +1,6 @@
 # Invite program
 
-**What it is.** Every signed-in person has a link `/signup?ref=<their uid>`. A person who signs up with it is recorded as invited (`referrals/{invitedUid}`, status `pending`). After the invited person's first confirmed job, an admin checks the case and approves the reward in **Admin > الدعوات**. Both people then hold a discount on **future** platform fees (fees are not enabled; nothing is paid today).
+**What it is.** Every signed-in person has a link `/signup?ref=<their uid>`. A person who signs up with it is recorded as invited (`referrals/{invitedUid}`, status `pending`). After the invited person's first confirmed job, an admin checks the case and approves the reward in **Admin > الدعوات**. The **inviter** then receives the free jobs the admin chose when approving (added to their job limit; see `decideReferral` in `src/lib/referrals.ts`). Older text about percentage discounts no longer applies.
 
 **Switched off by default.** Turn it on in **Admin > الإعدادات**: `نظام الدعوات مفعّل`. Also set there: the discount % for the inviter and for the invited person, how many days it lasts after fees start, the most invites rewarded per person, and how many rewarded invites give the Community builder badge.
 

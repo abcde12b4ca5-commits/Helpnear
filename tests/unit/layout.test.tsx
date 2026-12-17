@@ -89,9 +89,11 @@ describe('Layout: signed in', () => {
     await click(q('button[aria-controls="mobile-menu"]')); expect(q('#mobile-menu')!.textContent).toContain('Notifications (3)'); expect(q('#mobile-menu [data-invite]')).not.toBeNull(); expect(q('footer [data-invite="footer"]')).not.toBeNull()
   })
   it('keeps working when the unread count cannot be read', async () => { signedIn(); h.getUnreadCount.mockRejectedValueOnce(new Error('x')); await mount('/feed'); expect(text()).toContain('CONTENT'); expect(h.showAppBadge).not.toHaveBeenCalled() })
-  it('starts phone alerts for a signed-in person and keeps the device\'s token fresh', async () => { signedIn(); await mount('/feed'); expect(h.listenForeground).toHaveBeenCalled(); expect(h.refreshPushToken).toHaveBeenCalledWith('u1'); expect(q('[data-push]')).not.toBeNull() })
+  it('starts phone alerts for a signed-in person and keeps the device\'s token fresh', async () => { signedIn(); await mount('/profile'); expect(h.listenForeground).toHaveBeenCalled(); expect(h.refreshPushToken).toHaveBeenCalledWith('u1'); expect(q('[data-push]')).not.toBeNull() })
   it('does not start alerts before the profile has loaded, and hides the alerts bar on the notifications page', async () => {
     signedIn(null as never); await mount('/feed'); expect(h.listenForeground).not.toHaveBeenCalled(); unmount(); signedIn(); await mount('/notifications'); expect(q('[data-push]')).toBeNull()
+    unmount(); signedIn(); await mount('/feed'); expect(q('[data-push]')).toBeNull() // these pages show their own bigger alerts box
+    unmount(); signedIn(); await mount('/my-requests'); expect(q('[data-push]')).toBeNull()
   })
   it('a signed-in person loads the site settings, and a maintenance notice appears when it is on', async () => {
     signedIn(); h.getAppConfig.mockResolvedValue({ maintenanceMode: true, feesEnabled: false }); await mount('/feed'); await vi.waitFor(() => expect(text()).toContain('is in maintenance mode')); expect(h.ensureAppCheck).toHaveBeenCalled()

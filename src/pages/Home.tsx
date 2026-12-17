@@ -101,8 +101,8 @@ export default function Home() {
             </div>
           </div>
           <div className="hn-px" aria-label="Local workers at work">
-            <span className="hn-stk a">4 workers nearby</span>
-            <span className="hn-stk b">✓ Job accepted</span>
+            <span className="hn-stk a">Workers nearby</span>
+            <span className="hn-stk b">✓ Prices received</span>
             <div className="hn-pc" data-s="-.07">
               <div className="hn-pi i-handy" role="img" aria-label="Handyman fitting a kitchen cabinet" />
               <div className="hn-pi i-pressure" role="img" aria-label="Man pressure washing a driveway" />

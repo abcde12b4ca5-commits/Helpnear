@@ -38,3 +38,12 @@ One small worker, two jobs. It lives in the same repo but is deployed separately
 ## Plan payments (Dodo Payments)
 Routes: `POST /billing/checkout` (signed-in user, body `{ packageId }`), `POST /webhooks/dodo` (Dodo, signature checked), `POST /notify` (sign-up and dispute alerts for admin phones).
 Secrets: `DODO_API_KEY`, `DODO_WEBHOOK_SECRET`. Variables: `DODO_PRODUCT_ID` (one-time Pay What You Want product), `DODO_ENV` (`test` or `live`), `DODO_MIN_CENTS` (the product minimum, default 100). Full steps: `docs/commission.md`.
+
+
+## E-mail fallback (optional)
+People with no phone/computer alerts turned on normally hear nothing. Set these and they get the same short notification by e-mail (through Resend):
+- Secret `RESEND_API_KEY` (resend.com > API Keys).
+- Variable `EMAIL_FROM`, for example `Helpnear <alerts@yourdomain.com>`. The domain must be verified at Resend (add the DNS records they show). Without your own domain use `onboarding@resend.dev`, which only delivers to your own address (testing).
+- Optional variable `EMAIL_NEW_REQUESTS=true` also e-mails workers about new requests near them. Off by default: it can use the free e-mail quota quickly.
+Where to set them: if the site runs the API itself (`functions/api`), put them in the Cloudflare **Pages** project > Settings > Variables and secrets. If you run the separate worker, put them there.
+An e-mail is sent only when no device was reached, never to admins, and costs two extra subrequests per person. The profile e-mail is read with the service account; nothing is stored.

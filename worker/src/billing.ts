@@ -21,7 +21,7 @@ const PENDING_REUSE_MS = 2 * 3600_000
 interface Doc { name: string; updateTime: string; fields?: FsFields }
 
 const dodoBase = (env: Env): string => (env.DODO_ENV === 'live' ? 'https://live.dodopayments.com' : 'https://test.dodopayments.com')
-const minCents = (env: Env): number => Math.max(50, Number.parseInt(env.DODO_MIN_CENTS ?? '100', 10) || 100)
+const minCents = (env: Env): number => Math.max(50, Number.parseInt(env.DODO_MIN_CENTS ?? '500', 10) || 500)
 
 async function getDoc(sa: ServiceAccount, env: Env, path: string): Promise<Doc | null> {
   const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/${path}`)

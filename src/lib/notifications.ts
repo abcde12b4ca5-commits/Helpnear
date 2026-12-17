@@ -43,8 +43,9 @@ export async function sendNotification(args: { toId: string; fromId: string; wor
 /** Where a notification leads, by what it is about and who is looking at it. `external` = a page outside the app (the blog), which needs a full page load. */
 export function notificationTarget(n: NotificationDoc, role: string | undefined): { to: string; external: boolean } {
   // The slug becomes part of an address: only the characters a slug can contain are allowed, whatever the stored text says.
-  if (/^article-[a-z0-9][a-z0-9-]{1,80}$/.test(n.requestId) && n.requestId !== 'article-failed') return { to: `/blog/${n.requestId.slice(8)}`, external: true }
-  if (n.requestId === 'article-failed') return { to: '/admin', external: false }
+  // A draft is not published, so its public page does not exist yet (it would show "article not found"): the owner reviews it in the admin Articles tab.
+  if (n.requestId === 'article-failed' || /^article-draft-[a-z0-9][a-z0-9-]{1,80}$/.test(n.requestId)) return { to: '/admin#Articles', external: false }
+  if (/^article-[a-z0-9][a-z0-9-]{1,80}$/.test(n.requestId)) return { to: `/blog/${n.requestId.slice(8)}`, external: true }
   if (n.requestId === 'account') return { to: role === 'worker' ? '/dashboard' : '/my-requests', external: false }
   if (n.type === 'new_request') return { to: '/feed', external: false }
   if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return { to: '/my-requests', external: false }

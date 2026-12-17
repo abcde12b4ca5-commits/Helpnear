@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import type * as React from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { Spinner } from '../components/ui'
 import { Icon } from '../components/AdminIcon'
@@ -52,7 +52,12 @@ function chipOf(s: ArticleSettings | null): { cls: string; text: string } | null
 
 export default function Admin() {
   const { user, isAdmin, loading } = useAuth()
-  const [tab, setTab] = useState<string>('Dashboard')
+  // /admin#Articles opens that tab (a notification about an article draft leads there). Anything that is not a tab name is ignored.
+  const { hash } = useLocation()
+  const tabFromHash = (h: string): string | null => { let id = ''; try { id = decodeURIComponent(h.replace(/^#/, '')) } catch { /* bad escape: no tab */ } return ALL.some(([t]) => t === id) ? id : null }
+  const [tab, setTab] = useState<string>(() => tabFromHash(hash) ?? 'Dashboard')
+  const [seenHash, setSeenHash] = useState(hash)
+  if (seenHash !== hash) { setSeenHash(hash); const t = tabFromHash(hash); if (t) setTab(t) } // the address changed while the panel is open (another notification was opened)
   const [auto, setAuto] = useState<ArticleSettings | null>(null)
   const [density, setDensity] = useState<Density>(readDensity)
   const changeDensity = (d: Density) => { setDensity(d); try { localStorage.setItem(DENSITY_KEY, d) } catch { /* storage blocked: the choice lasts until the page closes */ } }

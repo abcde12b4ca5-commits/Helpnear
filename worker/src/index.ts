@@ -30,6 +30,15 @@ export function corsHeaders(origin: string | null, env: Env): Record<string, str
   return h
 }
 
+/** A copy of the list in random order (Fisher-Yates with the platform's random numbers). */
+function shuffled<T>(list: T[]): T[] {
+  const a = list.slice()
+  const r = new Uint32Array(a.length)
+  crypto.getRandomValues(r)
+  for (let i = a.length - 1; i > 0; i--) { const j = r[i] % (i + 1); [a[i], a[j]] = [a[j], a[i]] }
+  return a
+}
+
 const json = (body: unknown, status: number, cors: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...cors } })
 
@@ -173,7 +182,7 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'workers' }], where: { fieldFilter: { field: { fieldPath: 'matchKeys' }, op: 'ARRAY_CONTAINS', value: { stringValue: matchKey } } }, limit: Math.min(max * 3, 60) } }), // a few more than we will push: some are dropped below (not their city or neighborhood)
   })
   if (!q.ok) return json({ error: 'upstream error' }, 502, cors)
-  const rows = ((await q.json()) as { document?: { name: string; fields?: FsFields } }[]).filter((r) => r.document)
+  const rows = shuffled(((await q.json()) as { document?: { name: string; fields?: FsFields } }[]).filter((r) => r.document)) // random order: with more matching workers than the cap, every worker gets a turn instead of the same first few every time
   const title = `${fsString(fields, 'categoryName')}: ${fsString(fields, 'title')}`.slice(0, 100)
   let sent = 0, workers = 0
   for (const r of rows) {
@@ -186,7 +195,7 @@ async function handlePushNew(req: Request, env: Env, cors: Record<string, string
     workers++
     const where = city ? ` in ${area ? `${area}, ` : ''}${city}` : ''
     await storeNotification(sa, env, workerId, `${requestId}_${workerId}_new`, requestId, 'new_request', `New request${where}: ${title}`) // shows in the site's bell and Notifications page
-    sent += await pushToUser(sa, env, workerId, (city ? `New request in ${area ? `${area}, ` : ''}${city}` : 'New request near you').slice(0, 80), title, `${env.SITE_URL}/feed`, 2)
+    sent += await pushToUser(sa, env, workerId, (city ? `New request in ${area ? `${area}, ` : ''}${city}` : 'New request near you').slice(0, 80), title, `${env.SITE_URL}/feed`, 2, env.EMAIL_NEW_REQUESTS === 'true')
   }
   await pushToAdmins(sa, env, 'طلب جديد على الموقع', title)
   return json({ sent, workers }, 200, cors)

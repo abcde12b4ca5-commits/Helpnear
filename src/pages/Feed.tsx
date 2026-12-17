@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import PageHeader from '../components/PageHeader'
+import PushPrompt from '../components/PushPrompt'
 import { Link } from 'react-router-dom'
 import { getPhotos } from '../lib/requests'
 import { getAppConfig } from '../lib/catalog'
@@ -115,13 +116,17 @@ export default function Feed() {
   return (
     <div className="space-y-4">
       {!verified && <p className="text-sm text-warn-tx">Verify your email to accept requests.</p>}
+      {user && <PushPrompt uid={user.uid} variant="card" reason="Hear about new requests near you before other workers do." />}
       <ErrorBox message={error} />
       <div className="grid items-start gap-6 lg:grid-cols-[26rem_1fr]">
         <div className="space-y-3">
           <PageHeader title="Requests for you" sub="Open requests that match your services and area.">
             <button className={btnGhost} onClick={start}>Refresh</button>
           </PageHeader>
-          {visible.length === 0 && !loading && <Empty>No open requests match your services and area right now. Check back soon.</Empty>}
+          {visible.length === 0 && !loading && <Empty>
+            <p>No open requests match your services and area right now. New ones show up here as soon as they are posted.</p>
+            <p className="mt-2">To get more work: <Link className="font-semibold underline" to="/notifications">turn on alerts</Link> so you hear first, <Link className="font-semibold underline" to="/profile">add more services or cities</Link>, or <Link className="font-semibold underline" to="/invite">invite a client</Link>.</p>
+          </Empty>}
           <ul className="space-y-2">
             {visible.map((r, i) => (
               <li key={r.id} className="hn-in" style={{ ['--i' as string]: i }}>
@@ -146,7 +151,7 @@ export default function Feed() {
             <p className="text-sm text-mu">{sel.area ? `${sel.area}, ` : ''}{sel.city}, {sel.state}{dist(sel) != null ? ` · ${dist(sel)} mi away` : ''}{sel.budgetRange ? ` · Budget ${sel.budgetRange}` : ''}</p>
             <p className="whitespace-pre-line">{sel.description}</p>
             {sel.scheduledAt && <p className="rounded-xl bg-bg p-3 text-sm"><strong>Appointment: {formatWhen(sel.scheduledAt)}.</strong> The client chose this time. Accept only if you can be there.</p>}
-            <p className="text-xs text-mu">You see the area now. The exact address, map pin and landmark are shared after the client agrees to your price.</p>
+            <p className="text-xs text-mu">You see the area now. The exact address and map pin are shared after the client agrees to your price.</p>
             {photos[sel.id] === undefined
               ? <button type="button" className={btnGhost} onClick={() => void showPhotos(sel.id)}>Show photos (if any)</button>
               : photos[sel.id].length === 0 ? <p className="text-xs text-mu">No photos attached.</p>

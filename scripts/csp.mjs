@@ -13,6 +13,7 @@ export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useE
     "'self'",
     'https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com',
     'https://firebaseinstallations.googleapis.com', 'https://fcmregistrations.googleapis.com', 'https://firebaseappcheck.googleapis.com',
+    'https://cloudflareinsights.com', // Cloudflare Web Analytics beacon (cookie-free visit counts)
     'https://www.googleapis.com', 'https://oauth2.googleapis.com', // oauth2: asks Google who an access token was issued to (googleFlow.assertTokenIsForThisSite)
     worker,
     ...(useEmulators ? ['http://localhost:8080', 'http://localhost:9099', 'ws://localhost:8080'] : []),
@@ -20,7 +21,7 @@ export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useE
   const frames = ["'self'", 'https://challenges.cloudflare.com', 'https://www.youtube-nocookie.com', auth, 'https://accounts.google.com', 'https://www.google.com/recaptcha/'].filter(Boolean)
   const d = [
     ["default-src", "'self'"],
-    ['script-src', ["'self'", ...scriptHashes.map(hash), 'https://challenges.cloudflare.com', 'https://apis.google.com', 'https://www.gstatic.com/firebasejs/', 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/'].join(' ')],
+    ['script-src', ["'self'", ...scriptHashes.map(hash), 'https://challenges.cloudflare.com', 'https://apis.google.com', 'https://www.gstatic.com/firebasejs/', 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/', 'https://static.cloudflareinsights.com'].join(' ')],
     ['style-src', ["'self'", ...styleHashes.map(hash)].join(' ')],
     ['img-src', "'self' data: https://www.google.com/images/cleardot.gif https://images.pexels.com https://tile.openstreetmap.org https://server.arcgisonline.com"],
     ['font-src', "'self'"],

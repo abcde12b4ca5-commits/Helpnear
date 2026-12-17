@@ -306,7 +306,7 @@ service cloud.firestore {
       match /private/{docId} {
         function validLocation(d) {
           return str(d.addressDetails, 10, 300) && noContact(d.addressDetails)
-            && str(d.landmark, 3, 150) && noContact(d.landmark)
+            && (d.landmark == '' || (str(d.landmark, 3, 150) && noContact(d.landmark))) // optional: a US street address is usually enough
             && d.pinLat is number && d.pinLat >= -90 && d.pinLat <= 90
             && d.pinLng is number && d.pinLng >= -180 && d.pinLng <= 180;
         }
