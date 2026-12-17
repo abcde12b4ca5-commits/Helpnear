@@ -1,3 +1,0 @@
-# Leave empty until you start the `cloudflare` profile (docker compose --profile cloudflare up -d), then uncomment:
-# - targets: ["cloudflare-exporter:8080"]
-[]

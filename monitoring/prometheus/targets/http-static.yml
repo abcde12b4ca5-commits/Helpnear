@@ -1,5 +1,0 @@
-# Pages served as static files. Replace helpnear.pages.dev with your own domain if you have one. Every target is probed every 15 s.
-- targets:
-    - https://helpnear.pages.dev/
-    - https://helpnear.pages.dev/robots.txt
-  labels: { service: website, kind: static }
