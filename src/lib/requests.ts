@@ -79,9 +79,12 @@ export async function getPostCooldownSeconds(clientId: string): Promise<number> 
 
 /** Posts all positions together (one request doc each, ids `${groupId}-${index}`). Returns the request ids. */
 export async function createRequests(input: NewRequestInput): Promise<string[]> {
+  // The two reads run at the same time (the config is usually already cached): one round trip less before the post is sent.
+  const billingRead = getBilling(input.clientId)
+  billingRead.catch(() => undefined) // if the config read fails first, this one must not become an unhandled rejection
   const config = await getAppConfig()
   // Plans: a client who used up the free jobs and every plan must buy one first. The rules enforce this too; this gives a clear message.
-  if (config.feesEnabled && isPaused(config, await getBilling(input.clientId), 'client')) throw new BillingPausedError('client')
+  if (config.feesEnabled && isPaused(config, await billingRead, 'client')) throw new BillingPausedError('client')
   const groupId = doc(collection(db, 'requests')).id // 20 letters and digits
   const { location, positions, scheduledAt, ...shared } = input
   // The request stays open until the appointment, so workers can accept any time before it.

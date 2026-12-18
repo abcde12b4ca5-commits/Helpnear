@@ -4,6 +4,7 @@ import Layout from './components/Layout'
 import TermsGate from './components/TermsGate'
 import { RequireAnyRole, RequireRole, RequireWorkerOnboarding } from './components/Guards'
 import Home from './pages/Home'
+import { useAuth } from './lib/auth'
 const HowItWorks = lazy(() => import('./pages/HowItWorks'))
 const Legal = lazy(() => import('./pages/Legal'))
 const Login = lazy(() => import('./pages/Login'))
@@ -36,7 +37,27 @@ function NotFound() {
   return server ? <p className="text-sm text-mu">Loading...</p> : <p className="text-sm text-mu">Page not found. <a className="underline" href="/">Go to the home page</a>.</p>
 }
 
+/** The pages a signed-in person moves between all day. Their code is fetched quietly after the page has loaded, so a tap opens the next page at once
+ *  instead of waiting for a download. Visitors who are not signed in (and Googlebot) download nothing extra, and so does anyone on Data Saver or a 2G line. */
+const PREFETCH: Record<string, (() => Promise<unknown>)[]> = {
+  client: [() => import('./pages/NewRequest'), () => import('./pages/MyRequests'), () => import('./pages/Notifications')],
+  worker: [() => import('./pages/Feed'), () => import('./pages/WorkerDashboard'), () => import('./pages/Notifications'), () => import('./pages/MyProfile')],
+}
+function usePrefetchPages() {
+  const { profile } = useAuth()
+  const role = profile?.role
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (!role || !PREFETCH[role] || conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? '')) return
+    const run = () => PREFETCH[role].forEach((load) => { load().catch(() => undefined) })
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    const id = idle ? idle(run, { timeout: 4000 }) : window.setTimeout(run, 1500)
+    return () => { if (!idle) window.clearTimeout(id) }
+  }, [role])
+}
+
 export default function App() {
+  usePrefetchPages()
   return (
     <Layout>
       <TermsGate>
