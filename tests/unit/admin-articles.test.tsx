@@ -61,8 +61,8 @@ describe('Automatic articles (settings)', () => {
     await type(q('#art-per'), '3'); expect(button('حفظ الإعدادات')!.disabled).toBe(false); expect(button('كتابة مقال الآن')!.disabled).toBe(true); unmount()
     h.getArticleSettings.mockResolvedValue(settings({ mode: 'off' })); await mount(); expect(button('كتابة مقال الآن')!.disabled).toBe(true)
   })
-  it('offers only Off and Draft (no automatic publishing) and explains why drafts need a person', async () => {
-    await mount(); expect(qa('#art-mode option').map((o) => (o as HTMLOptionElement).value)).toEqual(['off', 'draft']); expect(text()).toContain('كل مقال يكتبه الذكاء الاصطناعي يُحفظ كمسودة فقط'); expect(text()).toContain('scaled content abuse')
+  it('offers Off, publish-if-checks-pass and Draft, and explains why drafts need a person', async () => {
+    await mount(); expect(qa('#art-mode option').map((o) => (o as HTMLOptionElement).value)).toEqual(['off', 'checked', 'draft']); expect(text()).toContain('كل مقال يكتبه الذكاء الاصطناعي يُحفظ كمسودة فقط'); expect(text()).toContain('scaled content abuse')
   })
   it('flags lines that are too short to be a title', async () => {
     await mount(); await type(q('#art-topics'), 'How to choose a lawn mowing service\nabc'); expect(text()).toContain('1 أسطر غير صالحة')

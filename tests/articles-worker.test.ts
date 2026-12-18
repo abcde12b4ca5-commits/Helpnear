@@ -14,7 +14,7 @@ describe('composeArticle', () => {
     expect(d.title).toBe('What Changes the Price of Lawn Mowing')
     expect(d.slug).toBe('lawn-mowing-cost-2')
     expect(d.keyword).toBe('lawn mowing cost')
-    expect(d.imageUrl).toBe('')
+    expect(d.imageUrl).toMatch(/^\/img\//) // no Pexels key, no network: the site's own photo
   })
   it('retries once when the first answer is malformed, then gives up with a clear error', async () => {
     let calls = 0

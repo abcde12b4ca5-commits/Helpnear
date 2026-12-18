@@ -1,14 +1,14 @@
 // Public blog pages, rendered at the edge from Firestore (published articles only) so search engines get finished HTML and a new article
 // is live within minutes of publishing, with no rebuild. The page frame (head, menu, footer, styles) is the same template the static pages use.
-import { BLOG_CATEGORIES, categoryOf, escapeHtml, extractFaq, extractToc, fillSiteTokens, renderMarkdown, videoEmbed, wordCount, youtubeId } from '../../src/shared/articles'
+import { BLOG_CATEGORIES, categoryOf, escapeHtml, extractFaq, extractToc, fillSiteTokens, isAllowedImageUrl, renderMarkdown, videoEmbed, wordCount, youtubeId } from '../../src/shared/articles'
 import CITIES from '../../src/shared/cities.json'
 import { DEFAULT_PROJECT } from './project'
 
 export interface PagesEnv { ASSETS: { fetch(req: Request): Promise<Response> }; FIREBASE_PROJECT_ID?: string; /** Optional: the job or credential of the person who reviews articles (shown after their name; write only what is true). */ EDITOR_TITLE?: string; /** Optional: the real address where readers can report an error. The corrections paragraph only names a contact when this is set. */ SUPPORT_EMAIL?: string }
 export interface PostCard { slug: string; title: string; excerpt: string; imageUrl: string; imageAlt: string; publishedAt: string; updatedAt?: string; category: string }
-export interface Post extends PostCard { description: string; seoTitle: string; body: string; imageCredit: string; imageCreditUrl: string; videoUrl: string; keyword: string; /** The person who read, fact-checked and published the article (empty for articles published before reviews were recorded). */ reviewedBy?: string; reviewedAt?: string }
+export interface Post extends PostCard { description: string; seoTitle: string; body: string; imageCredit: string; imageCreditUrl: string; videoUrl: string; keyword: string; /** The person who read, fact-checked and published the article (empty for articles published before reviews were recorded). */ reviewedBy?: string; reviewedAt?: string; /** Published by the schedule after passing the automatic quality checks, with no person having read it. Shown openly on the page. */ autoChecked?: boolean }
 
-type Fv = Record<string, { stringValue?: string; timestampValue?: string }> | undefined
+type Fv = Record<string, { stringValue?: string; timestampValue?: string; booleanValue?: boolean }> | undefined
 const s = (f: Fv, k: string) => f?.[k]?.stringValue ?? ''
 const t = (f: Fv, k: string) => f?.[k]?.timestampValue ?? ''
 const base = (env: PagesEnv) => `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID || DEFAULT_PROJECT}/databases/(default)/documents`
@@ -39,11 +39,13 @@ export async function listPosts(env: PagesEnv, limit = 100): Promise<PostCard[]>
 export async function getPost(env: PagesEnv, slug: string): Promise<Post | null> {
   const [f] = await query(env, [published, { field: { fieldPath: 'slug' }, op: 'EQUAL', value: { stringValue: slug } }], 1)
   if (!f) return null
-  return { ...card(f), description: s(f, 'description'), seoTitle: s(f, 'seoTitle'), body: s(f, 'body'), imageCredit: s(f, 'imageCredit'), imageCreditUrl: s(f, 'imageCreditUrl'), videoUrl: s(f, 'videoUrl'), keyword: s(f, 'keyword'), reviewedBy: s(f, 'reviewedBy'), reviewedAt: t(f, 'reviewedAt') }
+  return { ...card(f), description: s(f, 'description'), seoTitle: s(f, 'seoTitle'), body: s(f, 'body'), imageCredit: s(f, 'imageCredit'), imageCreditUrl: s(f, 'imageCreditUrl'), videoUrl: s(f, 'videoUrl'), keyword: s(f, 'keyword'), reviewedBy: s(f, 'reviewedBy'), reviewedAt: t(f, 'reviewedAt'), autoChecked: f?.autoChecked?.booleanValue === true }
 }
 
 const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '')
-const imgTag = (p: { imageUrl: string; imageAlt: string }, cls = '') => (p.imageUrl.startsWith('https://images.pexels.com/') || (p.imageUrl.startsWith('/') && !p.imageUrl.startsWith('//') && !p.imageUrl.includes('\\')) ? `<img class="${cls}" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.imageAlt)}" loading="lazy" width="800" height="533">` : '')
+/** The picture as a full address (the site's own pictures are stored as /img/x.jpg); empty when it is not an allowed picture. Search results and social cards need the full address. */
+const absImage = (u: string, origin: string): string => (!isAllowedImageUrl(u) ? '' : u.startsWith('/') ? `${origin}${u}` : u)
+const imgTag = (p: { imageUrl: string; imageAlt: string }, cls = '') => (isAllowedImageUrl(p.imageUrl) ? `<img class="${cls}" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.imageAlt)}" loading="lazy" width="800" height="533">` : '')
 
 const POPULAR_CITIES = CITIES.slice(0, 8)
 const cityList = () => `<ul class="cities">${POPULAR_CITIES.map((c) => `<li><a href="/locations/${c.slug}/">${escapeHtml(c.name)}, ${c.state}</a></li>`).join('')}</ul>`
@@ -73,7 +75,7 @@ export function renderIndex(posts: PostCard[], brand: string, category: string |
 export const POLICY_PATH = '/blog/editorial-policy'
 /** Who stands behind the article. The reviewer is only named when one was recorded at publishing time: no invented authors. */
 function byline(p: Post, editorTitle: string): string {
-  const who = p.reviewedBy ? `Reviewed and edited by <strong>${escapeHtml(p.reviewedBy)}</strong>${editorTitle ? `, ${escapeHtml(editorTitle)}` : ''} · ` : ''
+  const who = p.reviewedBy ? `Reviewed and edited by <strong>${escapeHtml(p.reviewedBy)}</strong>${editorTitle ? `, ${escapeHtml(editorTitle)}` : ''} · ` : p.autoChecked ? 'Drafted with AI tools and published after automatic quality checks · ' : ''
   return `<p class="meta byline">${who}<a href="${POLICY_PATH}">How we write and review articles</a></p>`
 }
 /** The page that explains, honestly, how articles are made. Google asks sites to give readers this context (who made it, how, why). */
@@ -85,10 +87,10 @@ export function renderPolicy(brand: string, origin: string, contactEmail = ''): 
     body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/blog">Blog</a> / Editorial policy</nav><h1>How ${b} writes and reviews articles</h1>
 <p>The ${b} blog explains home and yard jobs in plain English: what a job involves, what changes the price and what to ask before you hire someone. This page says how those articles are made.</p>
 <h2>Why we publish them</h2><p>To help people decide and prepare. Every article is written for the reader first. We do not publish pages only to rank for a search phrase.</p>
-<h2>How an article is made</h2><ol><li>We pick a question real people have about a home or yard job.</li><li>A first draft may be prepared with AI writing tools. We tell you this openly. AI drafts are never published on their own.</li><li>A person reads the draft, checks the facts that matter (safety rules, legal requirements, how pricing works), removes anything we cannot stand behind and rewrites what is unclear.</li><li>Only after that review is the article published. The reviewer's name appears on the article when one is recorded.</li></ol>
+<h2>How an article is made</h2><ol><li>We pick a question real people have about a home or yard job.</li><li>A first draft is prepared with AI writing tools. We tell you this openly.</li><li>Every draft goes through automatic quality checks: minimum length, a clear structure, no invented prices, no claims of personal experience, no stock filler phrases and no near-copy of another article. A draft that fails any check is not published by itself.</li><li>An article that passes can be published automatically. It says so in its byline ("Drafted with AI tools and published after automatic quality checks"). Articles that a person has read, fact-checked and edited show the reviewer's name instead.</li><li>We correct confirmed errors and show an "Updated" date when an article changes.</li></ol>
 <h2>What we will not do</h2><ul><li>Invent statistics, prices, studies, quotes or customer stories.</li><li>Claim that ${b} checks, insures or guarantees any worker. Clients choose and pay workers directly.</li><li>Present an example as a real event. Examples are labeled as examples.</li></ul>
 <h2>Prices and advice</h2><p>Prices vary by area and by job. Articles explain what moves a price, not what your job will cost. Some trades, such as electrical, plumbing and HVAC, may need a license in your state. Check it before you hire. Articles are general information, not legal, financial or professional advice.</p>
-<h2>Photos</h2><p>Photos are free stock images and are credited to the photographer.</p>
+<h2>Photos</h2><p>Photos are free stock images with an open license, credited to the photographer where the license asks for it, or pictures taken for this site.</p>
 <h2>Corrections and updates</h2><p>${/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(contactEmail) ? `If you find a mistake, write to <a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a>. ` : 'If you find a mistake, please tell us. '}We fix confirmed errors and show an "Updated" date when an article changes.</p>
 <p><a href="/blog">Back to the blog</a></p>`,
     jsonld: { '@context': 'https://schema.org', '@graph': [
@@ -134,12 +136,12 @@ export function renderPost(p: Post, others: PostCard[], brand: string, origin: s
   return {
     title: p.seoTitle || p.title,
     description: p.description || p.excerpt,
-    ogImage: p.imageUrl.startsWith('https://') ? p.imageUrl : '',
+    ogImage: absImage(p.imageUrl, origin),
     body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/blog">Blog</a>${cat ? ` / ${catLink(cat.id)}` : ''}</nav><article class="post"><h1>${escapeHtml(p.title)}</h1><p class="meta">${cat ? `${catLink(cat.id)} · ` : ''}Published ${fmtDate(p.publishedAt)}${showUpdated ? ` · Updated ${fmtDate(p.updatedAt ?? '')}` : ''} · ${minutes} min read</p>${byline(p, editorTitle)}<p class="site-link top">${escapeHtml(brand)}: <a href="${escapeHtml(origin)}/">${escapeHtml(host)}</a></p>${hero ? `<figure>${hero}${credit}</figure>` : ''}${video}${tocHtml}${html}<aside class="cta-box"><h2>Ready to get it done?</h2><p>Post your home job for free and local workers near you send a price, with no platform fee and direct payment to the worker. Or join as a worker and find home service jobs near you.</p><p><a class="cta y" href="/signup?role=worker">Join as a worker</a> <a class="cta" href="/signup">Post a job</a> <a class="cta" href="${svcHref}">${escapeHtml(svcLabel)}</a></p><p class="site-link">${escapeHtml(brand)}: <a href="${escapeHtml(origin)}/">${escapeHtml(host)}</a></p></aside></article>${related ? `<section><h2>Related articles</h2><ul>${related}</ul></section>` : ''}<section><h2>Popular cities</h2><p>See what homes in these cities need through the year.</p>${cityList()}</section>${/^@calc$/m.test(p.body) ? '<script src="/blog-calc.js" defer></script>' : ''}`,
     jsonld: {
       '@context': 'https://schema.org',
       '@graph': [
-        { '@type': 'Article', headline: p.title, description: p.description || p.excerpt, image: p.imageUrl ? [p.imageUrl] : undefined, datePublished: p.publishedAt, dateModified: p.updatedAt || p.publishedAt, mainEntityOfPage: url, articleSection: cat?.name, inLanguage: 'en-US', wordCount: wordCount(p.body), author: { '@type': 'Organization', name: brand, url: origin }, ...(p.reviewedBy ? { editor: { '@type': 'Person', name: p.reviewedBy, ...(editorTitle ? { jobTitle: editorTitle } : {}) } } : {}), publishingPrinciples: `${origin}${POLICY_PATH}`, publisher: { '@type': 'Organization', name: brand, url: origin } },
+        { '@type': 'Article', headline: p.title, description: p.description || p.excerpt, image: absImage(p.imageUrl, origin) ? [absImage(p.imageUrl, origin)] : undefined, datePublished: p.publishedAt, dateModified: p.updatedAt || p.publishedAt, mainEntityOfPage: url, articleSection: cat?.name, inLanguage: 'en-US', wordCount: wordCount(p.body), author: { '@type': 'Organization', name: brand, url: origin }, ...(p.reviewedBy ? { editor: { '@type': 'Person', name: p.reviewedBy, ...(editorTitle ? { jobTitle: editorTitle } : {}) } } : {}), publishingPrinciples: `${origin}${POLICY_PATH}`, publisher: { '@type': 'Organization', name: brand, url: origin } },
         { '@type': 'BreadcrumbList', itemListElement: crumbItems.map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) },
         ...(faq.length ? [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
       ],

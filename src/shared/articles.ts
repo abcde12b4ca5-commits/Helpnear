@@ -66,10 +66,38 @@ export function youtubeId(url: string): string | null {
 }
 export const videoEmbed = (id: string): string => `<div class="hn-video"><iframe src="https://www.youtube-nocookie.com/embed/${id}" title="Video" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`
 const IMAGE_HOSTS = ['images.pexels.com']
+/** Openverse serves a resized copy of each openly licensed photo from one address shape only: /v1/images/<uuid>/thumb/. */
+const OPENVERSE_THUMB = /^https:\/\/api\.openverse\.org\/v1\/images\/[0-9a-f-]{36}\/thumb\/$/i
+/** True for the only picture addresses an article may use: Pexels, an Openverse thumbnail, or a file of this site. */
+export const isAllowedImageUrl = (u: string): boolean => OPENVERSE_THUMB.test(u) || u.startsWith('https://images.pexels.com/') || (u.startsWith('/') && !u.startsWith('//') && !u.includes('\\'))
 function safeImageUrl(url: string): string | null {
   const u = url.trim()
   if (/^\/(?!\/)[\w./-]*$/.test(u)) return u
+  if (OPENVERSE_THUMB.test(u)) return u
   try { const p = new URL(u); return p.protocol === 'https:' && IMAGE_HOSTS.includes(p.hostname) ? p.toString() : null } catch { return null }
+}
+
+// ---------- the site's own photos: the last step of the photo search ----------
+export interface LocalPhoto { imageUrl: string; imageAlt: string; imageCredit: string; imageCreditUrl: string }
+/** Photos shipped with the site (public/img). The alt text says only what the picture really shows. */
+const LOCAL_PHOTOS: Record<string, string> = {
+  handy: 'Handyman fitting a kitchen cabinet',
+  pressure: 'Man pressure washing a driveway',
+  furn: 'Man assembling a wooden shelf',
+  lawn: 'Man mowing a green lawn',
+  tv: 'Two workers mounting a wall TV',
+}
+const LOCAL_ORDER: Record<string, string[]> = {
+  'handyman': ['handy', 'furn', 'tv'], 'furniture-assembly': ['furn', 'handy', 'tv'], 'painting': ['handy', 'furn', 'tv'],
+  'pressure-washing': ['pressure', 'lawn', 'handy'], 'lawn-care': ['lawn', 'pressure', 'handy'], 'seasonal-maintenance': ['lawn', 'pressure', 'handy'],
+}
+const LOCAL_DEFAULT = ['handy', 'furn', 'lawn', 'pressure', 'tv']
+/** `count` pictures of the site itself, the most fitting first for the category. They are used only when no stock photo could be found, so an article is never published without pictures. `seed` (the slug) rotates the generic order so articles do not all open with the same photo. */
+export function pickLocalPhotos(category: string | undefined, count: number, seed = ''): LocalPhoto[] {
+  const own = LOCAL_ORDER[category ?? '']
+  let order = own ?? LOCAL_DEFAULT
+  if (!own) { const n = [...seed].reduce((a, c) => (a + c.charCodeAt(0)) % 997, 0) % LOCAL_DEFAULT.length; order = [...LOCAL_DEFAULT.slice(n), ...LOCAL_DEFAULT.slice(0, n)] }
+  return order.slice(0, Math.max(0, count)).map((k) => ({ imageUrl: `/img/${k}.jpg`, imageAlt: LOCAL_PHOTOS[k], imageCredit: '', imageCreditUrl: '' }))
 }
 interface InlinePhoto { imageUrl: string; imageAlt: string; imageCredit?: string }
 /**

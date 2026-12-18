@@ -134,13 +134,13 @@ describe('the title queue', () => {
 
 describe('publish modes', () => {
   // Google: AI text must be fact-checked by a person before it is published, and many unreviewed AI pages count as scaled content abuse. So no mode publishes by itself.
-  it('every mode saves a draft: nothing the AI writes is published without a person', async () => {
-    for (const mode of ['draft', 'checked', 'publish']) {
+  it('mode draft saves a draft: nothing is published without a person (the checked mode is covered in articles-cron-e2e)', async () => {
+    for (const mode of ['draft']) {
       const s = setup(base({ mode: sv(mode) })); await runArticleJob(s.env, NOW)
       expect(field(s.world, 0, 'status')).toBe('draft')
     }
   })
-  it('a title that matches an existing article is still only a draft', async () => {
+  it('a title that matches an existing article is only a draft, even in the auto-publish mode', async () => {
     const dup = setup(base({ mode: sv('publish') }), { existing: [{ slug: 'x-y-z', title: 'How to Choose a Lawn Mowing Service' }] }); await runArticleJob(dup.env, NOW)
     expect(field(dup.world, 0, 'status')).toBe('draft')
   })

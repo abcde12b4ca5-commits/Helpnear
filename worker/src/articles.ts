@@ -1,7 +1,7 @@
 // Blog articles: AI drafting (Cloudflare Workers AI, no key needed), stock photo lookup (Pexels, optional key), publishing, and the daily schedule.
-// Everything an admin triggers is checked against admins/{uid} first. The schedule only ever writes DRAFTS unless the admin chose "auto-publish".
+// Everything an admin triggers is checked against admins/{uid} first. The schedule writes drafts; in mode "checked" (or the legacy "publish") an article is published by itself ONLY when it passes the quality checks and has pictures, otherwise it stays a draft.
 import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields } from './google'
-import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, deriveMeta, fallbackKeyword, findSimilar, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
+import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, guessCategory, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, pickLocalPhotos, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
 
 const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const DAY = 86_400_000
@@ -51,10 +51,46 @@ async function runAI(env: Env, system: string, user: string, maxTokens: number):
 }
 
 interface Photo { imageUrl: string; imageAlt: string; imageCredit: string; imageCreditUrl: string }
-/** Free stock photos from Pexels. Needs PEXELS_API_KEY; without it articles are created without an image and the admin adds one. */
+/** True when the address answers with a picture (checked before an Openverse photo is saved on an article, so a broken link is never published). */
+async function imageLoads(url: string): Promise<boolean> {
+  try {
+    const r = await fetch(url, { headers: { 'user-agent': 'Helpnear-blog/1.0' } })
+    const ok = r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')
+    await r.body?.cancel().catch(() => undefined)
+    return ok
+  } catch { return false }
+}
+const sensibleTitle = (t: string) => t.length >= 6 && t.length <= 120 && /[a-z]{3,}\s+[a-z]{3,}/i.test(t) && !/^(img|dsc|dscn|dscf|pxl|p\d|\d)/i.test(t.trim())
+/** Free, no key: openly licensed photos from Openverse. Only CC0, public domain and CC BY (credit shown on the article). Each one is fetched once to make sure it loads. Any failure gives [] and the next step takes over. */
+export async function openversePhotos(query: string, want: number): Promise<Photo[]> {
+  try {
+    const res = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&license=cc0,pdm,by&category=photograph&mature=false&page_size=12`, { headers: { accept: 'application/json', 'user-agent': 'Helpnear-blog/1.0' } })
+    if (!res.ok) return []
+    const data = await res.json() as { results?: { id?: string; title?: string; creator?: string; license?: string; license_version?: string; foreign_landing_url?: string }[] }
+    const out: Photo[] = []
+    let tries = 0
+    for (const r of data.results ?? []) {
+      if (out.length >= want || tries >= want + 2) break
+      const lic = (r.license ?? '').toLowerCase()
+      if (!r.id || !/^[0-9a-f-]{36}$/i.test(r.id) || !['cc0', 'pdm', 'by'].includes(lic) || !(r.foreign_landing_url ?? '').startsWith('https://')) continue
+      const imageUrl = `https://api.openverse.org/v1/images/${r.id}/thumb/`
+      tries++
+      if (!(await imageLoads(imageUrl))) continue
+      const title = (r.title ?? '').replace(/\s+/g, ' ').trim()
+      const licenseName = lic === 'by' ? `CC BY ${r.license_version ?? ''}`.trim() : lic === 'cc0' ? 'CC0' : 'Public domain'
+      const who = (r.creator ?? '').replace(/[\n\r]/g, ' ').trim().slice(0, 60)
+      out.push({ imageUrl, imageAlt: sensibleTitle(title) ? title : query, imageCredit: `Photo${who ? ` by ${who}` : ''} (${licenseName}) via Openverse`, imageCreditUrl: r.foreign_landing_url! })
+    }
+    return out
+  } catch { return [] }
+}
+/** Photos, best source first: Pexels when PEXELS_API_KEY is set, otherwise (or when Pexels gives nothing) Openverse. Never throws. */
 export async function searchPhotos(env: Env, query: string, perPage = 6): Promise<Photo[]> {
-  if (!env.PEXELS_API_KEY) return []
-  const res = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=${perPage}&orientation=landscape`, { headers: { authorization: env.PEXELS_API_KEY } })
+  if (env.PEXELS_API_KEY) { const p = await pexelsPhotos(env, query, perPage).catch(() => []); if (p.length) return p }
+  return openversePhotos(query, Math.min(perPage, 4))
+}
+async function pexelsPhotos(env: Env, query: string, perPage: number): Promise<Photo[]> {
+  const res = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=${perPage}&orientation=landscape`, { headers: { authorization: env.PEXELS_API_KEY ?? '' } })
   if (!res.ok) return []
   const data = await res.json() as { photos?: { src?: { large2x?: string; large?: string }; alt?: string; photographer?: string; url?: string }[] }
   return (data.photos ?? []).flatMap((p) => {
@@ -85,11 +121,15 @@ export async function composeArticle(env: Env, spec: Spec, ctx: Context): Promis
   }
   const keyword = parsed.keyword || spec.keyword
   const meta = deriveMeta(parsed.body)
-  const photos = await searchPhotos(env, parsed.imageQuery || keyword, 4) // the first is the cover, the next two go inside the article
+  const slug = uniqueSlug(makeSlug(keyword, parsed.title), ctx.takenSlugs)
+  const category = parsed.category || guessCategory(`${parsed.title} ${keyword}`)
+  let photos = await searchPhotos(env, parsed.imageQuery || keyword, 4).catch(() => [] as Photo[]) // the first is the cover, the next two go inside the article
+  // No key and no stock match: the site's own photos fill the gaps, so an article always has a cover and two pictures with nobody doing anything.
+  if (photos.length < 3) photos = [...photos, ...pickLocalPhotos(category, 3 - photos.length, slug)]
   const photo = photos[0]
   return {
-    title: parsed.title, slug: uniqueSlug(makeSlug(keyword, parsed.title), ctx.takenSlugs), keyword, seoTitle: parsed.seoTitle || parsed.title, description: parsed.description || meta.description, excerpt: parsed.excerpt || meta.excerpt,
-    body: addInlinePhotos(parsed.body, photos.slice(1, 3)), imageUrl: photo?.imageUrl ?? '', imageAlt: photo?.imageAlt ?? `${keyword}`, imageCredit: photo?.imageCredit ?? '', imageCreditUrl: photo?.imageCreditUrl ?? '', videoUrl: '', category: parsed.category, imageQuery: parsed.imageQuery,
+    title: parsed.title, slug, keyword, seoTitle: parsed.seoTitle || parsed.title, description: parsed.description || meta.description, excerpt: parsed.excerpt || meta.excerpt,
+    body: addInlinePhotos(parsed.body, photos.slice(1, 3)), imageUrl: photo?.imageUrl ?? '', imageAlt: photo?.imageAlt ?? `${keyword}`, imageCredit: photo?.imageCredit ?? '', imageCreditUrl: photo?.imageCreditUrl ?? '', videoUrl: '', category, imageQuery: parsed.imageQuery,
   }
 }
 
@@ -106,9 +146,9 @@ async function loadContext(env: Env): Promise<Context & { raw: { id: string; fie
   const services = cats.filter((c) => (c.fields.enabled as { booleanValue?: boolean } | undefined)?.booleanValue === true && fsString(c.fields, 'riskLevel') === 'low').map((c) => ({ id: c.id, name: fsString(c.fields, 'name') }))
   return { services, takenSlugs: arts.map((a) => fsString(a.fields, 'slug')), otherTitles: arts.map((a) => fsString(a.fields, 'title')), raw: arts }
 }
-async function saveDraft(env: Env, d: Draft, status: 'draft' | 'published', source: 'ai' | 'manual', now = Date.now()): Promise<string> {
+async function saveDraft(env: Env, d: Draft, status: 'draft' | 'published', source: 'ai' | 'manual', now = Date.now(), extra: Record<string, V> = {}): Promise<string> {
   const sa = parseServiceAccount(env)
-  const doc: Record<string, V> = { title: d.title, slug: d.slug, keyword: d.keyword, seoTitle: d.seoTitle, description: d.description, excerpt: d.excerpt, body: d.body, imageUrl: d.imageUrl, imageAlt: d.imageAlt, imageCredit: d.imageCredit, imageCreditUrl: d.imageCreditUrl, videoUrl: d.videoUrl, category: d.category ?? '', status, source, wordCount: wordCount(d.body), createdAt: new Date(now), updatedAt: new Date(now) }
+  const doc: Record<string, V> = { title: d.title, slug: d.slug, keyword: d.keyword, seoTitle: d.seoTitle, description: d.description, excerpt: d.excerpt, body: d.body, imageUrl: d.imageUrl, imageAlt: d.imageAlt, imageCredit: d.imageCredit, imageCreditUrl: d.imageCreditUrl, videoUrl: d.videoUrl, category: d.category ?? '', status, source, wordCount: wordCount(d.body), createdAt: new Date(now), updatedAt: new Date(now), ...extra }
   if (status === 'published') doc.publishedAt = new Date(now)
   const res = await fsFetch(sa, `${docsUrl(env.FIREBASE_PROJECT_ID)}/articles`, { method: 'POST', body: JSON.stringify({ fields: encFields(doc) }) })
   if (!res.ok) throw new Error(`could not save the article (${res.status})`)
@@ -125,7 +165,7 @@ async function notifyOwner(env: Env, kind: 'published' | 'draft' | 'failed', tit
   try {
     const published = kind === 'published'
     const draft = kind === 'draft'
-    const message = (published ? `Article published: ${title}` : draft ? `Draft ready for your review: ${title}` : `Automatic article failed: ${detail}`).slice(0, 140)
+    const message = (published ? `Article published automatically: ${title}` : draft ? (detail ? `Draft needs your review (${detail}): ${title}` : `Draft ready for your review: ${title}`) : `Automatic article failed: ${detail}`).slice(0, 140)
     const requestId = published ? `article-${slug}` : draft ? `article-draft-${slug}` : 'article-failed'
     const day = new Date(now).toISOString().slice(0, 10)
     const sa = parseServiceAccount(env)
@@ -145,7 +185,7 @@ async function notifyOwner(env: Env, kind: 'published' | 'draft' | 'failed', tit
 async function pingIndexNow(env: Env, slug: string): Promise<void> {
   if (!env.INDEXNOW_KEY || !env.SITE_URL) return
   const url = `${env.SITE_URL}/blog/${slug}`
-  await fetch(`https://api.indexnow.org/indexnow?url=${encodeURIComponent(url)}&key=${env.INDEXNOW_KEY}`).catch(() => undefined)
+  await fetch(`https://www.bing.com/indexnow?url=${encodeURIComponent(url)}&key=${env.INDEXNOW_KEY}&keyLocation=${encodeURIComponent(`${env.SITE_URL}/${env.INDEXNOW_KEY}.txt`)}`).catch(() => undefined)
 }
 async function publishById(env: Env, id: string, publish: boolean, now = Date.now()): Promise<{ slug: string }> {
   const sa = parseServiceAccount(env)
@@ -210,7 +250,6 @@ export async function handleImages(req: Request, env: Env, cors: Cors): Promise<
   const denied = await requireAdmin(req, env, cors); if (denied) return denied
   const query = clip((await body(req)).query, 80)
   if (query.length < 2) return json({ error: 'query is required' }, 400, cors)
-  if (!env.PEXELS_API_KEY) return json({ error: 'Add the PEXELS_API_KEY secret to the worker to search photos (free key from pexels.com/api).' }, 400, cors)
   return json({ photos: await searchPhotos(env, query, 9) }, 200, cors)
 }
 
@@ -262,8 +301,15 @@ export async function runArticleJob(env: Env, now = Date.now(), opts: { force?: 
       spec = angle
     }
     const draft = await composeArticle(env, spec, ctx)
-    // Every automatic mode saves a DRAFT (see handleGenerate). The old "publish" and "checked" modes are still read from the settings so nothing breaks, but they no longer publish.
-    const id = await saveDraft(env, draft, 'draft', 'ai', now)
+    // Mode "checked" (and the legacy "publish", which is now treated the same way, never as "publish without looking") publishes by itself only when every
+    // check that matters passes (900+ words, search phrase in title/first paragraph/heading, 5+ headings, service links, no stock AI phrases, no first-person
+    // claims, no dollar amounts, not a near-duplicate) AND the article has its pictures. Anything else is saved as a draft and the owner is told which check failed.
+    const autoPublish = settings.mode === 'checked' || settings.mode === 'publish'
+    const failed = checkArticle(draft, ctx.otherTitles).filter((c) => !c.pass && !c.soft).map((c) => c.label)
+    if (!draft.imageUrl) failed.push('no picture')
+    const publishNow = autoPublish && failed.length === 0
+    const id = await saveDraft(env, draft, publishNow ? 'published' : 'draft', 'ai', now, publishNow ? { autoChecked: true } : {})
+    if (publishNow) await pingIndexNow(env, draft.slug)
     // Move the queue on. Read it again first: the admin may have edited the list while the article was being written.
     const fresh = (await fetchSettings(env)) ?? settings
     const patch: Record<string, V> = { lastError: '', headFailures: 0 }
@@ -273,8 +319,8 @@ export async function runArticleJob(env: Env, now = Date.now(), opts: { force?: 
       patch.headProgress = head && !finished ? progress + 1 : 0
     }
     await patchDoc(env, 'articleSettings/main', patch)
-    if (!opts.force) await notifyOwner(env, 'draft', draft.title, draft.slug, '', now)
-    return { ran: true, id, title: draft.title, published: false }
+    if (!opts.force) await notifyOwner(env, publishNow ? 'published' : 'draft', draft.title, draft.slug, !publishNow && autoPublish ? `failed: ${failed.join(', ')}`.slice(0, 70) : '', now)
+    return { ran: true, id, title: draft.title, published: publishNow }
   } catch (e) {
     const message = e instanceof Error ? e.message : 'failed'
     // Try again soon instead of waiting a whole interval; after 3 failures on the same title, skip it so one bad title cannot block the queue.

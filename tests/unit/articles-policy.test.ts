@@ -29,9 +29,9 @@ describe('article byline and structured data', () => {
 })
 
 describe('editorial policy page', () => {
-  it('says openly that AI may draft and that a person reviews everything, and promises no made-up facts', () => {
+  it('says openly that AI drafts, that automatic checks gate publishing, and promises no made-up facts', () => {
     const p = renderPolicy('Helpnear', 'https://site.example')
-    expect(p.body).toContain('AI writing tools'); expect(p.body).toContain('never published on their own'); expect(p.body).toContain('A person reads the draft')
+    expect(p.body).toContain('AI writing tools'); expect(p.body).toContain('automatic quality checks'); expect(p.body).toContain('A draft that fails any check is not published by itself')
     expect(p.body).toContain('Invent statistics')
     expect(graph(p.jsonld).some((n) => n['@type'] === 'AboutPage')).toBe(true)
   })

@@ -10,7 +10,7 @@ beforeAll(async () => {
   const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])
   pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey))))}\n-----END PRIVATE KEY-----`
 })
-afterEach(() => { aiBroken = false; vi.unstubAllGlobals(); vi.useRealTimers(); resetAccessTokenCache() })
+afterEach(() => { aiBroken = false; shortBody = false; vi.unstubAllGlobals(); vi.useRealTimers(); resetAccessTokenCache() })
 
 const sv = (v: string) => ({ stringValue: v })
 const D = 'https://firestore.googleapis.com/v1/projects/helpnear-48ff5/databases/(default)/documents'
@@ -22,7 +22,7 @@ function world(settings: Record<string, any>) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const m = init?.method ?? 'GET'
     if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
-    if (url.includes('api.indexnow.org')) { w.pings.push(url); return new Response('ok') }
+    if (url.includes('bing.com/indexnow')) { w.pings.push(url); return new Response('ok') }
     if (url.includes('api.telegram.org')) { w.telegram.push(JSON.parse(String(init!.body))); return Response.json({ ok: true }) }
     if (url.startsWith(`${D}/admins?`)) return Response.json({ documents: [{ name: `${D}/admins/ADMIN1` }] })
     if (url.startsWith(`${D}/notifications/ADMIN1/items?documentId=`)) {
@@ -42,16 +42,17 @@ function world(settings: Record<string, any>) {
   return w
 }
 let aiBroken = false
+let shortBody = false
 const ai = { run: async (_m: string, input: { messages: { content: string }[] }) => {
   const user = input.messages[1].content
   if (aiBroken) return { response: 'garbage' }
   if (user.includes('Answer with exactly one line')) return { response: 'KEYWORD: house cleaning cost' }
   const title = /Title to use or improve slightly: (.+)/.exec(user)?.[1] ?? 'A title'
-  return { response: `TITLE: ${title}\nSEO_TITLE: ${title}\nMETA_DESCRIPTION: ${'A plain guide for neighbors. '.repeat(5).slice(0, 140)}\nKEYWORD: house cleaning cost\nEXCERPT: Short.\nIMAGE_QUERY: cleaning\n---\n${body}` }
+  return { response: `TITLE: ${title}\nSEO_TITLE: ${title}\nMETA_DESCRIPTION: ${'A plain guide for neighbors. '.repeat(5).slice(0, 140)}\nKEYWORD: house cleaning cost\nEXCERPT: Short.\nIMAGE_QUERY: cleaning\n---\n${shortBody ? body.slice(0, 2200) : body}` }
 } }
 const env = { AI: ai, FIREBASE_SA_JSON: '', CRON_SECRET: 's3cret-value', INDEXNOW_KEY: 'k', SITE_URL: 'https://helpnear.pages.dev' }
 const cron = (e = env, secret = 's3cret-value') => onRequestPost({ request: new Request('https://helpnear.pages.dev/api/articles/cron', { method: 'POST', headers: { 'x-cron-secret': secret } }), env: { ...e, FIREBASE_SA_JSON: JSON.stringify({ client_email: 'sa@x.iam', private_key: pem }) }, params: { action: 'cron' } })
-const settings = () => ({ mode: sv('publish'), everyDays: { integerValue: '1' }, perDay: { integerValue: '3' }, perTitle: { integerValue: '1' }, topics: { arrayValue: { values: ['How Much Does House Cleaning Cost in the US? (Complete Price Guide)', 'How Often Should You Mow Your Lawn? (Seasonal Schedule)'].map(sv) } } })
+const settings = () => ({ mode: sv('draft'), everyDays: { integerValue: '1' }, perDay: { integerValue: '3' }, perTitle: { integerValue: '1' }, topics: { arrayValue: { values: ['How Much Does House Cleaning Cost in the US? (Complete Price Guide)', 'How Often Should You Mow Your Lawn? (Seasonal Schedule)'].map(sv) } } })
 
 describe('automatic publishing, end to end through POST /api/articles/cron', () => {
   it('saves the first title as a DRAFT (the schedule never publishes), tells nobody at Bing, and removes it from the list', async () => {
@@ -110,13 +111,34 @@ describe('automatic publishing, end to end through POST /api/articles/cron', () 
     expect(w.telegram).toHaveLength(0)
     expect(w.notes).toHaveLength(1)
   })
-  it('the old "publish" and "checked" modes no longer publish: a person must review every article', async () => {
-    for (const mode of ['publish', 'checked', 'draft']) {
+  it('mode "draft" never publishes, whatever the article looks like', async () => {
+    const w = world({ ...settings(), mode: sv('draft') })
+    await cron()
+    expect(w.saved[0].status.stringValue).toBe('draft')
+    expect(w.saved[0].autoChecked).toBeUndefined()
+    expect(w.pings).toHaveLength(0)
+  })
+  it('modes "checked" and "publish" (the old name, never unchecked) publish an article that passes every check, with pictures, and tell Bing', async () => {
+    for (const mode of ['checked', 'publish']) {
       const w = world({ ...settings(), mode: sv(mode) })
       await cron()
-      expect(w.saved[0].status.stringValue).toBe('draft')
-      expect(w.pings).toHaveLength(0)
+      expect(w.saved[0].status.stringValue).toBe('published')
+      expect(w.saved[0].autoChecked.booleanValue).toBe(true)
+      expect(w.saved[0].reviewedBy).toBeUndefined() // nobody read it, so nobody is named
+      expect(w.saved[0].publishedAt).toBeDefined()
+      expect(w.saved[0].imageUrl.stringValue).toMatch(/^\/img\//) // no Pexels key and no network in this test: the site's own photos fill in
+      expect(w.pings).toHaveLength(1)
+      expect(w.notes[0].message.stringValue).toContain('Article published automatically')
     }
+  })
+  it('an article that fails a check stays a draft, is not pinged, and the owner is told which check failed', async () => {
+    const w = world({ ...settings(), mode: sv('checked') })
+    shortBody = true
+    await cron()
+    expect(w.saved[0].status.stringValue).toBe('draft')
+    expect(w.saved[0].publishedAt).toBeUndefined()
+    expect(w.pings).toHaveLength(0)
+    expect(w.notes[0].message.stringValue).toContain('Draft needs your review (failed: Length of 900 words or more')
   })
   it('warns the owner once a day when the automatic run fails', async () => {
     const w = world(settings())

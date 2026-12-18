@@ -91,8 +91,9 @@ function SettingsPanel() {
       <p className="text-sm text-mu">يكتب العامل (Worker) المقالات تلقائيًا بذكاء Cloudflare المجاني، واحدًا بعد الآخر على مدار اليوم. ضع عناوينك بالأسفل وسيمشي على القائمة من الأعلى. وعندما تفرغ القائمة يختار مواضيع جديدة من خدماتك.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="ماذا نفعل بكل مقال جديد" htmlFor="art-mode">
-          <select id="art-mode" className={input} value={s.mode === 'off' ? 'off' : 'draft'} onChange={(e) => setS({ ...s, mode: e.target.value as ArticleSettings['mode'] })}>
+          <select id="art-mode" className={input} value={s.mode === 'off' ? 'off' : s.mode === 'draft' ? 'draft' : 'checked'} onChange={(e) => setS({ ...s, mode: e.target.value as ArticleSettings['mode'] })}>
             <option value="off">متوقف (لا يكتب شيئًا)</option>
+            <option value="checked">نشره تلقائيًا إذا نجح فحص الجودة، وإلا يُحفظ مسودة</option>
             <option value="draft">حفظه كمسودة لأراجعها (الأكثر أمانًا)</option>
           </select>
         </Field>
@@ -107,7 +108,8 @@ function SettingsPanel() {
           <select id="art-title-count" className={input} value={s.perTitle} onChange={(e) => setS({ ...s, perTitle: Number(e.target.value) })}>{Array.from({ length: MAX_PER_TITLE }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}</select>
         </Field>
       </div>
-      {s.mode !== 'off' && <p className="text-xs text-mu">كل مقال يكتبه الذكاء الاصطناعي يُحفظ كمسودة فقط، ولا يُنشر إلا بعد أن تقرأه أنت وتتحقق من معلوماته وتضغط «حفظ ونشر». هذا ما تطلبه جوجل: تقول سياستها إن إنشاء صفحات كثيرة بالذكاء الاصطناعي دون قيمة حقيقية للقارئ قد يُعدّ «محتوى مُنتَجًا بكميات» (scaled content abuse)، وتطلب مراجعة محتوى الذكاء الاصطناعي ومراجعة صحته قبل النشر.</p>}
+      {s.mode === 'draft' && <p className="text-xs text-mu">كل مقال يكتبه الذكاء الاصطناعي يُحفظ كمسودة فقط، ولا يُنشر إلا بعد أن تقرأه أنت وتتحقق من معلوماته وتضغط «حفظ ونشر». هذا ما تطلبه جوجل: تقول سياستها إن إنشاء صفحات كثيرة بالذكاء الاصطناعي دون قيمة حقيقية للقارئ قد يُعدّ «محتوى مُنتَجًا بكميات» (scaled content abuse)، وتطلب مراجعة محتوى الذكاء الاصطناعي ومراجعة صحته قبل النشر.</p>}
+      {(s.mode === 'checked' || s.mode === 'publish') && <p className="text-xs text-mu">يُنشر المقال وحده فقط إذا نجح في كل الفحوص المهمة (900 كلمة أو أكثر، عبارة البحث في العنوان والفقرة الأولى وأحد العناوين، 5 عناوين فرعية مختلفة، رابطان لصفحات الخدمات، لا عبارات الذكاء الاصطناعي الجاهزة، لا ادعاء خبرة شخصية، لا أسعار بالدولار، ولا تشابه مع مقال آخر) وكانت له صور. الصور تُجلب مجانًا وتلقائيًا. المقال الذي يرسب يُحفظ مسودة ويصلك إشعار باسم الفحص الذي رسب فيه. يظهر في المقال المنشور أنه كُتب بأدوات الذكاء الاصطناعي ونُشر بعد فحوص تلقائية، ولا يُكتب فيه أن شخصًا راجعه.</p>}
       <Field label="العناوين المطلوب كتابتها (عنوان في كل سطر، من الأعلى)" htmlFor="art-topics" hint="عناوين بالإنجليزية. يمكن إضافة تفاصيل في السطر: “Title | search phrase | x2” (من x1 إلى x3 يحدد عدد مقالات هذا العنوان). بدون عبارة بحث يختارها الذكاء الاصطناعي.">
         <textarea id="art-topics" dir="ltr" rows={10} className={`${input} font-mono text-sm`} value={topics} onChange={(e) => setTopics(e.target.value)} placeholder={'How to choose a lawn mowing service\nGutter cleaning before winter | gutter cleaning | x2\nWhat to ask a handyman before hiring'} />
       </Field>
