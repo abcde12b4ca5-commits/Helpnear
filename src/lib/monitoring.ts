@@ -21,13 +21,19 @@ export function scrubText(s: string): string {
   return s.replace(EMAIL, '[email]').replace(PHONE, '[phone]')
 }
 
-/** Keeps only origin + path: the query string and hash can carry invite codes, sign-in tokens or search terms. */
+/** Replaces long id-like path segments (Firebase user ids, document ids) with :id. Plain words and hyphenated slugs are left alone. */
+function maskIds(path: string): string {
+  return path.replace(/[A-Za-z0-9_]{20,}/g, (m) => (/[0-9A-Z]/.test(m) ? ':id' : m))
+}
+
+/** Keeps only origin + path (ids masked): the query string and hash can carry invite codes, sign-in tokens or search terms. */
 export function scrubUrl(u: string): string {
   try {
     const x = new URL(u, 'https://placeholder.invalid')
-    return u.startsWith('http') ? `${x.origin}${x.pathname}` : x.pathname
+    const path = maskIds(x.pathname)
+    return u.startsWith('http') ? `${x.origin}${path}` : path
   } catch {
-    return scrubText(u.split(/[?#]/)[0])
+    return maskIds(scrubText(u.split(/[?#]/)[0]))
   }
 }
 

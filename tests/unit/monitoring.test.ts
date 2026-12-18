@@ -34,6 +34,11 @@ describe('scrubbing', () => {
     expect(scrubUrl('https://helpnear.com/invite?ref=abc#token=xyz')).toBe('https://helpnear.com/invite')
     expect(scrubUrl('/feed?x=1')).toBe('/feed')
   })
+  it('masks user and document ids in paths (Firestore breadcrumbs, page urls) but keeps readable paths', () => {
+    expect(scrubUrl('https://firestore.googleapis.com/v1/projects/helpnear-48ff5/databases/(default)/documents/notifications/lZPVfX32hOR6nFTxplBSPIOurzZ2:runAggregationQuery')).toBe('https://firestore.googleapis.com/v1/projects/helpnear-48ff5/databases/(default)/documents/notifications/:id:runAggregationQuery')
+    expect(scrubUrl('/request/Ab3dE5gH7jK9mN1pQ3sT')).toBe('/request/:id')
+    expect(scrubUrl('/blog/how-to-find-a-reliable-handyman-near-you')).toBe('/blog/how-to-find-a-reliable-handyman-near-you')
+  })
   it('cleans a whole event and drops identity, cookies and headers', () => {
     const ev = {
       message: 'bad input a@b.co',
