@@ -31,6 +31,7 @@
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
     "@fontsource/plus-jakarta-sans": "^5.3.0",
+    "@sentry/browser": "^11.28.0",
     "firebase": "^13.2.0",
     "leaflet": "^1.9.4",
     "react": "^19.3.1",

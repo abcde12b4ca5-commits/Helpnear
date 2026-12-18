@@ -21,5 +21,8 @@ US home-services marketplace. Vite + React + TS + Tailwind, Firebase Spark (Auth
 ## Monitoring
 `monitoring/` is a ready Docker Compose stack (Prometheus, Grafana, Loki, Alloy, Alertmanager). See `monitoring/README.md`.
 
+## Error reports
+Optional Sentry error reporting (free plan): set `VITE_SENTRY_DSN` at build time. See `docs/sentry.md`.
+
 ## Docs
 `docs/decisions.md`, `docs/rules-explanation.md`, `docs/read-budget.md`, `docs/open-questions.md`, `docs/user-tasks.md`.
