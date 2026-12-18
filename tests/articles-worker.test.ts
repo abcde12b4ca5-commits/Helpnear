@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { composeArticle, isDue, readSettings, searchPhotos } from '../worker/src/articles'
 import type { Env } from '../worker/src/google'
 
+afterEach(() => vi.unstubAllGlobals())
+/** The tests must not depend on the real internet (CI has it, the sandbox does not): every outside address answers "offline". */
+const offline = () => vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
 const body = ('Saturday morning, the mower coughs and dies. ' + 'It happens to everyone. ').repeat(30)
 const aiText = `TITLE: What Changes the Price of Lawn Mowing\nSEO_TITLE: Lawn mowing cost\nMETA_DESCRIPTION: A plain guide.\nKEYWORD: lawn mowing cost\nEXCERPT: Short.\nIMAGE_QUERY: lawn mower\n---\n${body}`
 const env = (ai: unknown, extra: Partial<Env> = {}): Env => ({ AI: { run: async () => ai }, FIREBASE_PROJECT_ID: 'p', SITE_URL: 'https://site.example', ...extra } as unknown as Env)
@@ -10,6 +13,7 @@ const spec = { title: 'What Changes the Price of Lawn Mowing', keyword: 'lawn mo
 
 describe('composeArticle', () => {
   it('turns the AI answer into a draft with a keyword link that is not already taken', async () => {
+    offline()
     const d = await composeArticle(env({ response: aiText }), spec, ctx)
     expect(d.title).toBe('What Changes the Price of Lawn Mowing')
     expect(d.slug).toBe('lawn-mowing-cost-2')
@@ -62,5 +66,5 @@ describe('schedule', () => {
 })
 
 describe('photos', () => {
-  it('returns nothing without a Pexels key', async () => { expect(await searchPhotos(env(null), 'lawn')).toEqual([]) })
+  it('returns nothing without a Pexels key when the free photo service is unreachable', async () => { offline(); expect(await searchPhotos(env(null), 'lawn')).toEqual([]) })
 })

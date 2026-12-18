@@ -91,6 +91,8 @@ const LOCAL_ORDER: Record<string, string[]> = {
   'handyman': ['handy', 'furn', 'tv'], 'furniture-assembly': ['furn', 'handy', 'tv'], 'painting': ['handy', 'furn', 'tv'],
   'pressure-washing': ['pressure', 'lawn', 'handy'], 'lawn-care': ['lawn', 'pressure', 'handy'], 'seasonal-maintenance': ['lawn', 'pressure', 'handy'],
 }
+/** True for the categories the site has fitting photos of (their own pictures beat a random stock search for them). */
+export const hasLocalPhotos = (category: string | undefined): boolean => Boolean(LOCAL_ORDER[category ?? ''])
 const LOCAL_DEFAULT = ['handy', 'furn', 'lawn', 'pressure', 'tv']
 /** `count` pictures of the site itself, the most fitting first for the category. They are used only when no stock photo could be found, so an article is never published without pictures. `seed` (the slug) rotates the generic order so articles do not all open with the same photo. */
 export function pickLocalPhotos(category: string | undefined, count: number, seed = ''): LocalPhoto[] {

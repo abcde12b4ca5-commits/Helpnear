@@ -1,7 +1,7 @@
 // Blog articles: AI drafting (Cloudflare Workers AI, no key needed), stock photo lookup (Pexels, optional key), publishing, and the daily schedule.
 // Everything an admin triggers is checked against admins/{uid} first. The schedule writes drafts; in mode "checked" (or the legacy "publish") an article is published by itself ONLY when it passes the quality checks and has pictures, otherwise it stays a draft.
 import { docsUrl, fsFetch, fsNum, fsString, fsTime, parseServiceAccount, readJson, verifyIdToken, type Env, type FsFields } from './google'
-import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, guessCategory, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, pickLocalPhotos, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
+import { addInlinePhotos, buildAnglesPrompt, buildArticlePrompt, buildKeywordPrompt, checkArticle, deriveMeta, fallbackKeyword, findSimilar, guessCategory, hasLocalPhotos, makeSlug, MAX_PER_TITLE, parseAngles, parseArticleOutput, parseKeyword, parseQueueLine, pickLocalPhotos, uniqueSlug, wordCount, type ArticleFields, type QueueItem, type ServiceLink } from '../../src/shared/articles'
 
 const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const DAY = 86_400_000
@@ -60,26 +60,33 @@ async function imageLoads(url: string): Promise<boolean> {
     return ok
   } catch { return false }
 }
-const sensibleTitle = (t: string) => t.length >= 6 && t.length <= 120 && /[a-z]{3,}\s+[a-z]{3,}/i.test(t) && !/^(img|dsc|dscn|dscf|pxl|p\d|\d)/i.test(t.trim())
+/** Things that match a search word but are not a photo of the work (a live test returned Easter lawn ornaments for "lawn"). */
+const OFF_TOPIC = /\b(easter|toys?|decor|decoration|ornaments?|figurines?|statues?|cartoons?|logos?|posters?|signs?|costumes?|mascots?|eggs?|inflatables?|bunny|christmas|halloween)\b/i
+const sensibleTitle = (t: string) => t.length >= 6 && t.length <= 120 && t.trim().split(/\s+/).length >= 2 && /[a-z]{3,}/i.test(t) && !/^(img|dsc|dscn|dscf|pxl|p\d|\d)/i.test(t.trim())
 /** Free, no key: openly licensed photos from Openverse. Only CC0, public domain and CC BY (credit shown on the article). Each one is fetched once to make sure it loads. Any failure gives [] and the next step takes over. */
 export async function openversePhotos(query: string, want: number): Promise<Photo[]> {
   try {
     const res = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&license=cc0,pdm,by&category=photograph&mature=false&page_size=12`, { headers: { accept: 'application/json', 'user-agent': 'Helpnear-blog/1.0' } })
     if (!res.ok) return []
-    const data = await res.json() as { results?: { id?: string; title?: string; creator?: string; license?: string; license_version?: string; foreign_landing_url?: string }[] }
+    const data = await res.json() as { results?: { id?: string; title?: string; tags?: { name?: string }[]; creator?: string; license?: string; license_version?: string; foreign_landing_url?: string }[] }
     const out: Photo[] = []
     let tries = 0
+    const words = query.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3)
     for (const r of data.results ?? []) {
       if (out.length >= want || tries >= want + 2) break
       const lic = (r.license ?? '').toLowerCase()
       if (!r.id || !/^[0-9a-f-]{36}$/i.test(r.id) || !['cc0', 'pdm', 'by'].includes(lic) || !(r.foreign_landing_url ?? '').startsWith('https://')) continue
+      // Relevance filter: a real sentence-like title that shares a word with the search and is not an ornament, toy, sign or holiday item.
+      const title0 = (r.title ?? '').replace(/\s+/g, ' ').trim()
+      const hay = `${title0} ${(r.tags ?? []).map((t) => t.name ?? '').join(' ')}`
+      if (!sensibleTitle(title0) || OFF_TOPIC.test(hay) || (words.length > 0 && !words.some((w) => hay.toLowerCase().includes(w)))) continue
       const imageUrl = `https://api.openverse.org/v1/images/${r.id}/thumb/`
       tries++
       if (!(await imageLoads(imageUrl))) continue
       const title = (r.title ?? '').replace(/\s+/g, ' ').trim()
       const licenseName = lic === 'by' ? `CC BY ${r.license_version ?? ''}`.trim() : lic === 'cc0' ? 'CC0' : 'Public domain'
       const who = (r.creator ?? '').replace(/[\n\r]/g, ' ').trim().slice(0, 60)
-      out.push({ imageUrl, imageAlt: sensibleTitle(title) ? title : query, imageCredit: `Photo${who ? ` by ${who}` : ''} (${licenseName}) via Openverse`, imageCreditUrl: r.foreign_landing_url! })
+      out.push({ imageUrl, imageAlt: title, imageCredit: `Photo${who ? ` by ${who}` : ''} (${licenseName}) via Openverse`, imageCreditUrl: r.foreign_landing_url! })
     }
     return out
   } catch { return [] }
@@ -123,7 +130,8 @@ export async function composeArticle(env: Env, spec: Spec, ctx: Context): Promis
   const meta = deriveMeta(parsed.body)
   const slug = uniqueSlug(makeSlug(keyword, parsed.title), ctx.takenSlugs)
   const category = parsed.category || guessCategory(`${parsed.title} ${keyword}`)
-  let photos = await searchPhotos(env, parsed.imageQuery || keyword, 4).catch(() => [] as Photo[]) // the first is the cover, the next two go inside the article
+  // For the categories the site has its own photos of (handyman, lawn care, pressure washing, furniture assembly...) those photos come first unless a Pexels key is set: a live test showed random stock search is worse than them.
+  let photos = env.PEXELS_API_KEY || !hasLocalPhotos(category) ? await searchPhotos(env, parsed.imageQuery || keyword, 4).catch(() => [] as Photo[]) : [] // the first is the cover, the next two go inside the article
   // No key and no stock match: the site's own photos fill the gaps, so an article always has a cover and two pictures with nobody doing anything.
   if (photos.length < 3) photos = [...photos, ...pickLocalPhotos(category, 3 - photos.length, slug)]
   const photo = photos[0]

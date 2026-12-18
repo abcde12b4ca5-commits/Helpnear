@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openversePhotos, searchPhotos } from '../../worker/src/articles'
+import { composeArticle, openversePhotos, searchPhotos } from '../../worker/src/articles'
 import { addInlinePhotos, isAllowedImageUrl, pickLocalPhotos } from '../../src/shared/articles'
 import { renderPost, type Post } from '../../functions/_lib/blog'
 
@@ -23,6 +23,18 @@ describe('free photos with no key and no action from the owner', () => {
     expect(p[0].imageCredit).toBe('Photo by Jo Smith (CC BY 2.0) via Openverse')
     expect(p[1].imageCredit).toContain('CC0')
     expect(p.every((x) => isAllowedImageUrl(x.imageUrl))).toBe(true)
+  })
+  it('skips results that are not a photo of the work: one-word titles, toys, ornaments, holiday items, and titles that share no word with the search', async () => {
+    stub([hit({ title: 'lawn' }), hit({ title: 'Giant Lawn Eggs and Easter Bunny Lawn Decor' }), hit({ title: 'A sunset over the harbor today' }), hit({ id: '33333333-2222-3333-4444-555555555555', title: 'Mowing a lawn in summer' })])
+    const p = await openversePhotos('lawn mowing', 4)
+    expect(p.map((x) => x.imageAlt)).toEqual(['Mowing a lawn in summer'])
+  })
+  it('for a category the site has its own photos of, the article uses them and does not even search', async () => {
+    const f = vi.fn(async () => new Response('{}', { status: 404 })); vi.stubGlobal('fetch', f)
+    const ai = { run: async () => ({ response: `TITLE: How Often to Mow Your Lawn\nSEO_TITLE: x\nMETA_DESCRIPTION: y\nKEYWORD: how often to mow lawn\nEXCERPT: z\nCATEGORY: lawn-care\nIMAGE_QUERY: lawn mower\n---\n${'Saturday and the mower coughs. '.repeat(120)}` }) }
+    const d = await composeArticle({ AI: ai, FIREBASE_PROJECT_ID: 'p', SITE_URL: 'https://s.example' } as never, { title: 'How Often to Mow Your Lawn', keyword: 'how often to mow lawn', intent: '' }, { services: [], takenSlugs: [], otherTitles: [] })
+    expect(d.imageUrl).toBe('/img/lawn.jpg')
+    expect(f).not.toHaveBeenCalled()
   })
   it('drops a photo whose thumbnail does not load, and never throws when the service is down', async () => {
     stub([hit()], false)
