@@ -5,7 +5,10 @@
 //  - every directive that does NOT fall back to default-src (frame-ancestors, form-action, base-uri) is set explicitly.
 const origin = (u) => { try { return new URL(u).origin } catch { return '' } }
 
-export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useEmulators = false, scriptHashes = [], styleHashes = [] } = {}) {
+// The one host Sentry error reports go to, taken from the DSN (https://<key>@<host>.sentry.io/<id>). Anything that is not a sentry.io host is ignored.
+const sentryOrigin = (dsn) => { try { const u = new URL(dsn); return u.protocol === 'https:' && /(^|\.)sentry\.io$/.test(u.hostname) ? u.origin : '' } catch { return '' } }
+
+export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', sentryDsn = '', useEmulators = false, scriptHashes = [], styleHashes = [] } = {}) {
   const hash = (h) => `'sha256-${h}'`
   const worker = origin(workerUrl)
   const auth = authDomain ? origin(`https://${authDomain}`) : projectId ? `https://${projectId}.firebaseapp.com` : ''
@@ -16,6 +19,7 @@ export function buildCsp({ workerUrl = '', authDomain = '', projectId = '', useE
     'https://cloudflareinsights.com', // Cloudflare Web Analytics beacon (cookie-free visit counts)
     'https://www.googleapis.com', 'https://oauth2.googleapis.com', // oauth2: asks Google who an access token was issued to (googleFlow.assertTokenIsForThisSite)
     worker,
+    sentryOrigin(sentryDsn), // error reports (Sentry), only when VITE_SENTRY_DSN is set at build time
     ...(useEmulators ? ['http://localhost:8080', 'http://localhost:9099', 'ws://localhost:8080'] : []),
   ].filter(Boolean)
   const frames = ["'self'", 'https://challenges.cloudflare.com', 'https://www.youtube-nocookie.com', auth, 'https://accounts.google.com', 'https://www.google.com/recaptcha/'].filter(Boolean)

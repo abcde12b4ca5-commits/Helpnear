@@ -37,6 +37,7 @@ const csp = buildCsp({
   workerUrl: process.env.VITE_WORKER_URL ?? '',
   authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN ?? '',
   projectId: process.env.VITE_FIREBASE_PROJECT_ID ?? '',
+  sentryDsn: process.env.VITE_SENTRY_DSN ?? '',
   useEmulators: process.env.VITE_USE_EMULATORS === 'true',
   scriptHashes: [...scripts], styleHashes: [...styles],
 })
