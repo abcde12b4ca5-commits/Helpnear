@@ -170,12 +170,17 @@ describe('reviews', () => {
     h.getDocs.mockResolvedValue(snap([review('a', 5)]))
     await getWorkerReviews('w1')
     h.setDoc.mockResolvedValue(undefined); h.sendNotification.mockResolvedValue(undefined)
-    await createReview({ requestId: 'r1', workerId: 'w1', clientId: 'c1', rating: 4, text: 'Good' })
-    expect(h.setDoc).toHaveBeenCalledWith('reviews/r1_w1', { requestId: 'r1', workerId: 'w1', clientId: 'c1', rating: 4, text: 'Good', createdAt: 'TS' })
-    expect(h.sendNotification).toHaveBeenCalledWith(expect.objectContaining({ toId: 'w1', fromId: 'c1', type: 'reviewed', message: 'You got a new 4-star review.' }))
+    await createReview({ requestId: 'r1', workerId: 'w1', clientId: 'c1', punctuality: 5, quality: 4, text: 'Good' })
+    expect(h.setDoc).toHaveBeenCalledWith('reviews/r1_w1', { requestId: 'r1', workerId: 'w1', clientId: 'c1', punctuality: 5, quality: 4, rating: 5, text: 'Good', createdAt: 'TS' }) // overall = the two criteria averaged and rounded
+    expect(h.sendNotification).toHaveBeenCalledWith(expect.objectContaining({ toId: 'w1', fromId: 'c1', type: 'reviewed', message: 'You got a new 5-star review.' }))
     expect(h.notifyEvent).toHaveBeenCalledWith('reviewed', 'r1', 'w1')
     await getWorkerReviews('w1')
     expect(h.getDocs).toHaveBeenCalledTimes(2) // the cached list was dropped
+  })
+  it('getWorkerReviews also averages the two criteria, counting only reviews that have them', async () => {
+    h.getDocs.mockResolvedValue(snap([{ id: 'a', data: { rating: 5, punctuality: 5, quality: 4, text: '' } }, { id: 'b', data: { rating: 3, punctuality: 3, quality: 2, text: '' } }, { id: 'c', data: { rating: 5, text: '' } }]))
+    const r = await getWorkerReviews('w9'); expect(r.punctuality).toBe(4); expect(r.quality).toBe(3); expect(r.average).toBeCloseTo(13 / 3)
+    h.getDocs.mockResolvedValue(snap([{ id: 'c', data: { rating: 5, text: '' } }])); clearCache(); const old = await getWorkerReviews('w9'); expect(old.punctuality).toBeNull(); expect(old.quality).toBeNull()
   })
   it('getMyReview returns the review or null', async () => {
     h.getDoc.mockResolvedValueOnce({ exists: () => true, id: 'r1_w1', data: () => ({ rating: 5 }) })

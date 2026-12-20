@@ -19,7 +19,7 @@ vi.mock('../../src/lib/billing', async (orig) => ({ ...(await orig<typeof import
 import UsageMeter from '../../src/components/UsageMeter'
 
 const cfg = (over: Partial<AppConfig> = {}) => ({ feesEnabled: true, freeJobsWorker: 10, freeJobsClient: 5, ...over }) as AppConfig
-const stats: Stats = { active: 2, waitingConfirmation: 1, completed: 4, totalCents: 125_000, openCents: 30_050 }
+const stats: Stats = { active: 2, waitingConfirmation: 1, completed: 4, totalCents: 125_000, openCents: 30_050, accepted: 9 }
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null
@@ -37,16 +37,16 @@ describe('UsageMeter', () => {
   it('shows the counted jobs, finished jobs, price of open jobs and total earned for a worker', async () => {
     getAppConfig.mockResolvedValue(cfg({ feesEnabled: false })); getBilling.mockResolvedValue({ wCount: 7, wBought: 0, wKey: '', cCount: 0, cBought: 0, cKey: '' })
     await mount('worker')
-    expect(text()).toContain('My jobs counter')
-    expect(text()).toContain('Jobs you accepted'); expect(text()).toContain('7')
+    expect(text()).toContain('My services counter')
+    expect(text()).toContain('Services you accepted'); expect(text()).toContain('9') // counted from the services themselves, not from the plan counter (7), so it also works with plans off
     expect(text()).toContain('$300.50'); expect(text()).toContain('$1,250.00')
   })
 
   it('uses the client wording and the client counter for a client', async () => {
     getAppConfig.mockResolvedValue(cfg({ feesEnabled: false })); getBilling.mockResolvedValue({ wCount: 9, wBought: 0, wKey: '', cCount: 3, cBought: 0, cKey: '' })
     await mount('client')
-    expect(text()).toContain('My requests counter'); expect(text()).toContain('Jobs accepted for you'); expect(text()).toContain('Total confirmed')
-    expect(text()).not.toContain('Jobs you accepted')
+    expect(text()).toContain('My requests counter'); expect(text()).toContain('Services accepted for you'); expect(text()).toContain('Total confirmed')
+    expect(text()).not.toContain('Services you accepted')
   })
 
   it('hides the plans bar and the buy link while the admin has plans switched off', async () => {
@@ -55,7 +55,7 @@ describe('UsageMeter', () => {
     expect(host!.querySelector('[role="progressbar"]')).toBeNull(); expect(buyLink()).toBeNull(); expect(host!.querySelector('[role="alert"]')).toBeNull()
   })
 
-  it('with plans on: shows used of limit, jobs left and the bar, with no buy link while far from the limit', async () => {
+  it('with plans on: shows used of limit, services left and the bar, with no buy link while far from the limit', async () => {
     getAppConfig.mockResolvedValue(cfg()); getBilling.mockResolvedValue({ wCount: 3, wBought: 5, wKey: '', cCount: 0, cBought: 0, cKey: '' })
     await mount('worker')
     expect(text()).toContain('3 of 15'); expect(text()).toContain('10 free + 5 from plans'); expect(text()).toContain('12 left')
@@ -67,7 +67,7 @@ describe('UsageMeter', () => {
   it('offers a plan when 2 or fewer jobs are left (1 left uses the singular)', async () => {
     getAppConfig.mockResolvedValue(cfg()); getBilling.mockResolvedValue({ wCount: 9, wBought: 0, wKey: '', cCount: 0, cBought: 0, cKey: '' })
     await mount('worker')
-    expect(text()).toContain('You have 1 job left.'); expect(buyLink()).not.toBeNull(); expect(host!.querySelector('[role="alert"]')).toBeNull()
+    expect(text()).toContain('You have 1 service left.'); expect(buyLink()).not.toBeNull(); expect(host!.querySelector('[role="alert"]')).toBeNull()
   })
 
   it('at the limit: says what is paused for a worker and offers the plan', async () => {

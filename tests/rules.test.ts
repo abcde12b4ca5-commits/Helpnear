@@ -42,7 +42,7 @@ const workerDoc = (categories: string[], cells: string[] = [CELL]) => ({
 
 const requestDoc = (id: string, over: Record<string, unknown> = {}) => ({
   clientId: 'client1', categoryId: 'cleaning', categoryName: 'Cleaning', zip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36,
-  cell: CELL, area: '', workersNeeded: 2, title: `Job ${id}`, description: 'Two bedroom apartment', urgency: 'asap', budgetRange: '',
+  cell: CELL, area: '', workersNeeded: 2, title: `Job ${id}`, description: 'Two bedroom apartment', urgency: 'asap', budgetRange: '', offerCents: 12000,
   status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: Timestamp.now(), scheduledAt: hours(48), expiresAt: hours(48), promoted: false, ...over,
 })
 
@@ -104,7 +104,7 @@ async function seed() {
 const GID = 'Abcdefghij1234567890' // a 20-character group id, like the one the app generates
 const newRequest = (clientId: string, overrides: Record<string, unknown> = {}) => { const when = hours(48); return {
   clientId, groupId: GID, groupSize: 1, categoryId: 'cleaning', categoryName: 'Cleaning', zip: '77002', city: 'Houston', state: 'TX', lat: 29.76, lng: -95.36,
-  cell: CELL, area: '', workersNeeded: 2, title: 'Deep clean', description: 'Need a deep clean of 2 rooms: kitchen and the living room, floors and windows too', urgency: 'asap', budgetRange: '$100',
+  cell: CELL, area: '', workersNeeded: 2, title: 'Deep clean', description: 'Need a deep clean of 2 rooms: kitchen and the living room, floors and windows too', urgency: 'asap', budgetRange: '$100', offerCents: 10000,
   status: 'open', claimsCount: 0, matchKey: `cleaning|${CELL}`, createdAt: serverTimestamp(), scheduledAt: when, expiresAt: when,
   promoted: false, ...overrides,
 } }
@@ -769,7 +769,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertFails(acceptCounted('w1', 'r1', { bumpBy: 1 })) // +2 instead of +1
   })
 
-  it('pauses a worker who used the free jobs: no new accepts until a plan is bought or a job is given back', async () => {
+  it('pauses a worker who used the free services: no new accepts until a plan is bought or a job is given back', async () => {
     await setFees(true)
     await setBilling('w1', bill({ wCount: FREE, wKey: billKey('a', 'old', 'w1') }))
     await assertFails(acceptCounted('w1', 'r1'))
@@ -777,7 +777,7 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertSucceeds(acceptCounted('w1', 'r1'))
   })
 
-  it('pauses a client who used the free jobs: no new requests until a plan is bought', async () => {
+  it('pauses a client who used the free services: no new requests until a plan is bought', async () => {
     await setFees(true)
     await setBilling('client1', bill({ cCount: FREE, cKey: billKey('a', 'old', 'w1') }))
     await assertFails(post('client1'))
@@ -847,5 +847,328 @@ describe('plans: counters, pause, packages, invoices', () => {
     await assertFails(updateDoc(doc(ctx('w1').firestore(), 'invoices/inv1'), { status: 'paid' }))
     await assertFails(setDoc(doc(ctx('w1').firestore(), 'invoices/inv2'), { userId: 'w1', status: 'paid', chargeCents: 0 }))
     await assertFails(updateDoc(doc(ctx('admin1').firestore(), 'invoices/inv1'), { status: 'paid' })) // only the payment confirmation (worker) marks an invoice paid
+  })
+})
+
+// ---------------------------------------------------------------- posted price, negotiation, grace window, ratings (docs/offers-and-ratings.md)
+const without = (o: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
+
+describe('the client\'s price on a new request', () => {
+  it('is required, a whole number of cents from $1 to $10,000', async () => {
+    await assertSucceeds(post('client1', true, { offerCents: 100 })); await seed()
+    await assertSucceeds(post('client1', true, { offerCents: 1_000_000 })); await seed()
+    for (const bad of [99, 0, -5, 1_000_001, 120.5, '120', null]) { await assertFails(post('client1', true, { offerCents: bad })); await seed() }
+    const db = ctx('client1').firestore(); const b = writeBatch(db)
+    b.set(doc(db, 'rate/client1'), { lastPostAt: serverTimestamp(), groupId: GID }); b.set(doc(db, `requests/${GID}-0`), without(newRequest('client1'), 'offerCents')); b.set(doc(db, `requests/${GID}-0/private/location`), LOC)
+    await assertFails(b.commit())
+  })
+  it('five positions in one post still fit the rules\' limits', async () => {
+    const db = ctx('client1').firestore(); const b = writeBatch(db); const ids = [0, 1, 2, 3, 4].map((i) => `${GID}-${i}`)
+    b.set(doc(db, 'rate/client1'), { lastPostAt: serverTimestamp(), groupId: GID })
+    for (const id of ids) { b.set(doc(db, `requests/${id}`), newRequest('client1', { groupSize: 5 })); b.set(doc(db, `requests/${id}/private/location`), LOC) }
+    await assertSucceeds(b.commit())
+  })
+})
+
+describe('accepting at the posted price (the deal is made at once)', () => {
+  const instant = (uid: string, over: Record<string, unknown> = {}, requestId = 'r1') => accept(uid, requestId, { clientAgreed: true, agreedAt: serverTimestamp(), quotedCents: 12000, ...over })
+  it('allows it at exactly the client\'s price, with agreedAt = now, and shares the address with that worker', async () => {
+    await assertSucceeds(instant('w1'))
+    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'requests/r1/private/location')))
+    await assertFails(getDoc(doc(ctx('w2').firestore(), 'requests/r1/private/location')))
+  })
+  it('refuses it at any other price, without agreedAt, with a made-up agreedAt, or agreedAt without an agreement', async () => {
+    await assertFails(instant('w1', { quotedCents: 12001 }))
+    await assertFails(instant('w1', { quotedCents: 13000 }))
+    await assertFails(accept('w1', 'r1', { clientAgreed: true, quotedCents: 12000 }))
+    await assertFails(instant('w1', { agreedAt: Timestamp.fromMillis(Date.now() - 60_000) }))
+    await assertFails(accept('w1', 'r1', { clientAgreed: false, agreedAt: serverTimestamp() }))
+  })
+  it('refuses it on an older request that has no posted price', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'requests/old1'), without(requestDoc('old1'), 'offerCents')) })
+    await assertFails(instant('w1', {}, 'old1')); await assertSucceeds(accept('w1', 'old1')) // the old flow (the client still agrees) keeps working
+  })
+  it('still stops at the client\'s worker count and a second accept by the same worker', async () => {
+    await assertSucceeds(instant('w1')); await assertFails(instant('w1')); await assertSucceeds(instant('w2')); await assertFails(instant('w3'))
+  })
+})
+
+describe('price negotiation (offers)', () => {
+  const offerData = (over: Record<string, unknown> = {}) => ({ requestId: 'r1', workerId: 'w1', clientId: 'client1', workerName: 'W', title: 'Job r1', priceCents: 15000, note: 'Parts extra', lastBy: 'worker', clientOk: false, round: 1, status: 'open', ...over })
+  const propose = (uid: string, over: Record<string, unknown> = {}, id = `r1_${uid}`) => setDoc(doc(ctx(uid).firestore(), `offers/${id}`), { ...offerData({ workerId: uid }), createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...over })
+  const seedOffer = (over: Record<string, unknown> = {}) => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'offers/r1_w1'), { ...offerData(), createdAt: Timestamp.now(), updatedAt: Timestamp.now(), ...over }) })
+  const answer = (uid: string, change: Record<string, unknown>) => updateDoc(doc(ctx(uid).firestore(), 'offers/r1_w1'), { ...change, updatedAt: serverTimestamp() })
+
+  it('a matching worker sends a price on an open request that has a posted price; it takes no slot', async () => {
+    await assertSucceeds(propose('w1')); const r = await readDoc('requests/r1'); if (r?.claimsCount !== 0) throw new Error('an offer must not change the request')
+  })
+  it('refuses a price that is malformed, a document id that is not requestId_workerId, or someone else\'s name', async () => {
+    for (const bad of [{ priceCents: 99 }, { priceCents: 1_000_001 }, { priceCents: 150.5 }, { round: 2 }, { clientOk: true }, { lastBy: 'client' }, { status: 'agreed' }, { clientId: 'client2' }, { title: 'Other job' }, { workerId: 'w2' }, { note: 'call me on 01012345678' }, { extra: 1 }]) await assertFails(propose('w1', bad))
+    await assertFails(propose('w1', {}, 'r1_w2'))
+  })
+  it('refuses a worker with the wrong service or far away, a suspended one, a request that is full or not open, or an older request without a posted price', async () => {
+    await assertFails(propose('wpaint')); await assertFails(propose('wfar'))
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), 'requests/full1'), requestDoc('full1', { status: 'filled', claimsCount: 2 })); await setDoc(doc(c.firestore(), 'requests/old1'), without(requestDoc('old1'), 'offerCents'))
+      await setDoc(doc(c.firestore(), 'users/w3'), { role: 'worker', status: 'suspended' })
+    })
+    await assertFails(propose('w1', { requestId: 'full1', title: 'Job full1' }, 'full1_w1')); await assertFails(propose('w1', { requestId: 'old1', title: 'Job old1' }, 'old1_w1')); await assertFails(propose('w3'))
+  })
+  it('refuses a worker who already accepted this request', async () => {
+    await assertSucceeds(accept('w1')); await assertFails(propose('w1'))
+  })
+  it('only the two people in it can read it; anyone signed in can look for a missing one; lists must be about yourself', async () => {
+    await seedOffer()
+    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'offers/r1_w1'))); await assertSucceeds(getDoc(doc(ctx('client1').firestore(), 'offers/r1_w1'))); await assertSucceeds(getDoc(doc(ctx('admin1').firestore(), 'offers/r1_w1')))
+    await assertFails(getDoc(doc(ctx('w2').firestore(), 'offers/r1_w1'))); await assertFails(getDoc(doc(ctx('client2').firestore(), 'offers/r1_w1'))); await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'offers/r1_w1')))
+    await assertSucceeds(getDoc(doc(ctx('w2').firestore(), 'offers/r1_w2'))) // does not exist: nothing to reveal
+    const col = (uid: string) => collection(ctx(uid).firestore(), 'offers')
+    await assertSucceeds(getDocs(query(col('w1'), where('workerId', '==', 'w1'), where('status', '==', 'open')))); await assertFails(getDocs(query(col('w2'), where('workerId', '==', 'w1'), where('status', '==', 'open'))))
+    await assertSucceeds(getDocs(query(col('client1'), where('clientId', '==', 'client1'), where('status', '==', 'open')))); await assertFails(getDocs(query(col('client2'), where('clientId', '==', 'client1'), where('status', '==', 'open'))))
+  })
+  it('the client can answer a worker\'s price: a price of their own (up to round 3), agree, or decline; nobody else can', async () => {
+    await seedOffer()
+    await assertFails(answer('client2', { clientOk: true })); await assertFails(answer('w2', { clientOk: true }))
+    await assertFails(answer('client1', { priceCents: 13000, note: '', lastBy: 'client', clientOk: false, round: 2 })) // a price of the client's own must be one they are fine with
+    await assertFails(answer('client1', { priceCents: 13000, note: '', lastBy: 'client', clientOk: true, round: 3 })) // rounds go up by one
+    await assertFails(answer('client1', { priceCents: 99, note: '', lastBy: 'client', clientOk: true, round: 2 }))
+    await assertFails(answer('client1', { clientOk: true, priceCents: 1 })) // agreeing cannot change the price
+    await assertSucceeds(answer('client1', { priceCents: 13000, note: 'Best I can do', lastBy: 'client', clientOk: true, round: 2 }))
+    await assertFails(answer('client1', { clientOk: true })) // it is the worker's turn now
+    await seedOffer(); await assertSucceeds(answer('client1', { clientOk: true })); await seedOffer(); await assertSucceeds(answer('client1', { status: 'declined' }))
+    await assertFails(answer('client1', { priceCents: 13000 })); await assertFails(answer('client1', { status: 'agreed' }))
+  })
+  it('after three prices nobody can send another; only agree, confirm or decline remain', async () => {
+    await seedOffer({ round: 3 }); await assertFails(answer('client1', { priceCents: 13000, note: '', lastBy: 'client', clientOk: true, round: 4 })); await assertSucceeds(answer('client1', { clientOk: true }))
+    await seedOffer({ round: 3, lastBy: 'client', clientOk: true }); await assertFails(answer('w1', { priceCents: 14000, note: '', lastBy: 'worker', clientOk: false, round: 4 }))
+  })
+  it('the worker can answer the client\'s price with another one, or withdraw; not while it is still their own price', async () => {
+    await seedOffer({ lastBy: 'client', clientOk: true, priceCents: 13000, round: 2 })
+    await assertFails(answer('w2', { status: 'withdrawn' }))
+    await assertFails(answer('w1', { priceCents: 14000, note: '', lastBy: 'worker', clientOk: true, round: 3 })) // their own new price is not yet agreed by the client
+    await assertSucceeds(answer('w1', { priceCents: 14000, note: 'Final', lastBy: 'worker', clientOk: false, round: 3 }))
+    await assertFails(answer('w1', { priceCents: 14500, note: '', lastBy: 'worker', clientOk: false, round: 4 })) // not their turn again
+    await assertSucceeds(answer('w1', { status: 'withdrawn' }))
+    await assertFails(answer('w1', { status: 'agreed' })) // closed offers stay closed
+  })
+  it('nobody can delete an offer', async () => { await seedOffer(); await assertFails(deleteDoc(doc(ctx('w1').firestore(), 'offers/r1_w1'))); await assertFails(deleteDoc(doc(ctx('client1').firestore(), 'offers/r1_w1'))) })
+
+  /** The deal: claim created (price agreed), request counters changed and the offer closed, in one transaction (same as the app). */
+  const confirm = (uid: string, over: Record<string, unknown> = {}, opts: { closeOffer?: boolean } = {}) => {
+    const db = ctx(uid).firestore()
+    return runTransaction(db, async (tx) => {
+      const rref = doc(db, 'requests/r1'); const r = (await tx.get(rref)).data() as { claimsCount: number; workersNeeded: number }; const n = r.claimsCount + 1
+      tx.update(rref, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open' })
+      tx.set(doc(db, `requests/r1/claims/${uid}`), { workerId: uid, requestId: 'r1', clientId: 'client1', categoryId: 'cleaning', categoryName: 'Cleaning', title: 'Job r1', workerName: 'W', status: 'accepted', clientAgreed: true, agreedAt: serverTimestamp(), quotedCents: 13000, note: 'Best I can do', createdAt: serverTimestamp(), ...over })
+      if (opts.closeOffer !== false) tx.update(doc(db, `offers/r1_${uid}`), { status: 'agreed', updatedAt: serverTimestamp() })
+    })
+  }
+  it('the worker makes the deal at the price the client is fine with, closing the offer in the same transaction', async () => {
+    await seedOffer({ lastBy: 'client', clientOk: true, priceCents: 13000, round: 2 }); await assertSucceeds(confirm('w1'))
+    const o = await readDoc('offers/r1_w1'); if (o?.status !== 'agreed') throw new Error('the offer should be closed')
+    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'requests/r1/private/location')))
+  })
+  it('also after the client agreed to the worker\'s own price', async () => {
+    await seedOffer({ clientOk: true, priceCents: 15000 }); await assertSucceeds(confirm('w1', { quotedCents: 15000 }))
+  })
+  it('refuses the deal when the client has not agreed, at another price, with the offer left open, or by someone without an offer', async () => {
+    await seedOffer({ lastBy: 'client', clientOk: false, priceCents: 13000 }); await assertFails(confirm('w1'))
+    await seedOffer({ lastBy: 'client', clientOk: true, priceCents: 13000 }); await assertFails(confirm('w1', { quotedCents: 12000 })); await assertFails(confirm('w1', { quotedCents: 14000 }))
+    await assertFails(confirm('w1', {}, { closeOffer: false })) // the offer must be closed in the same transaction
+    await assertFails(confirm('w2', {}, { closeOffer: false })) // w2 has no offer at all
+    await assertFails(updateDoc(doc(ctx('w1').firestore(), 'offers/r1_w1'), { status: 'agreed', updatedAt: serverTimestamp() })) // closing it alone, with no claim, is refused
+  })
+  it('a full request cannot be confirmed: the slot goes to whoever was first', async () => {
+    await seedOffer({ lastBy: 'client', clientOk: true, priceCents: 13000 }); await assertSucceeds(accept('w2')); await assertSucceeds(accept('w3')); await assertFails(confirm('w1'))
+  })
+})
+
+describe('the client cancelling after an instant deal (grace window)', () => {
+  const seedDeal = (agreedMinutesAgo: number) => env.withSecurityRulesDisabled(async (c) => {
+    await updateDoc(doc(c.firestore(), 'requests/r1'), { claimsCount: 1 })
+    await setDoc(doc(c.firestore(), 'requests/r1/claims/w1'), claimDoc('r1', 'w1', { clientAgreed: true, agreedAt: Timestamp.fromMillis(Date.now() - agreedMinutesAgo * 60_000) }))
+  })
+  const cancelWith = (uid: string, late: boolean) => {
+    const db = ctx(uid).firestore()
+    return runTransaction(db, async (tx) => {
+      tx.update(doc(db, 'requests/r1/claims/w1'), { status: 'cancelled', cancelledBy: uid === 'w1' ? 'worker' : 'client', cancelReason: 'Plans changed', cancelledAt: serverTimestamp(), cancelWasLate: late })
+      tx.update(doc(db, 'requests/r1'), { claimsCount: 0, status: 'open', lastWorkerId: 'w1' })
+    })
+  }
+  it('inside the window (default 30 minutes) the client\'s cancel is not late; saying it is late is refused', async () => {
+    await seedDeal(5); await assertFails(cancelWith('client1', true)); await assertSucceeds(cancelWith('client1', false))
+  })
+  it('after the window it is late, and saying it is not is refused', async () => {
+    await seedDeal(31); await assertFails(cancelWith('client1', false)); await assertSucceeds(cancelWith('client1', true))
+  })
+  it('the worker has no window: cancelling is always late', async () => {
+    await seedDeal(5); await assertFails(cancelWith('w1', false)); await assertSucceeds(cancelWith('w1', true))
+  })
+  it('the admin can change the window (Admin > Settings), and 0 means no window', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await updateDoc(doc(c.firestore(), 'config/app'), { clientCancelGraceMinutes: 0 }) })
+    await seedDeal(1); await assertFails(cancelWith('client1', false)); await assertSucceeds(cancelWith('client1', true)); await seed()
+    await env.withSecurityRulesDisabled(async (c) => { await updateDoc(doc(c.firestore(), 'config/app'), { clientCancelGraceMinutes: 120 }) })
+    await seedDeal(90); await assertSucceeds(cancelWith('client1', false))
+  })
+  it('a deal agreed the old way (no agreedAt) has no window', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await updateDoc(doc(c.firestore(), 'requests/r1'), { claimsCount: 1 }); await setDoc(doc(c.firestore(), 'requests/r1/claims/w1'), claimDoc('r1', 'w1', { clientAgreed: true })) })
+    await assertFails(cancelWith('client1', false)); await assertSucceeds(cancelWith('client1', true))
+  })
+})
+
+describe('ratings with two criteria, and the worker rating the client', () => {
+  const review = (uid: string, over: Record<string, unknown> = {}, requestId = 'r5', workerId = 'w1') => setDoc(doc(ctx(uid).firestore(), `reviews/${requestId}_${workerId}`), { requestId, workerId, clientId: uid, rating: 5, punctuality: 5, quality: 4, text: 'Great', createdAt: serverTimestamp(), ...over })
+  it('a review carries both criteria or neither (older reviews have none), each from 1 to 5', async () => {
+    await assertSucceeds(review('client1')); await seed()
+    await assertSucceeds(review('client1', { punctuality: 1, quality: 1, rating: 1 })); await seed()
+    for (const bad of [{ punctuality: 0 }, { quality: 6 }, { punctuality: 4.5 }, { quality: '5' }, { extra: 1 }]) { await assertFails(review('client1', bad)); await seed() }
+    const db = ctx('client1').firestore(); await assertFails(setDoc(doc(db, 'reviews/r5_w1'), { requestId: 'r5', workerId: 'w1', clientId: 'client1', rating: 5, punctuality: 5, text: '', createdAt: serverTimestamp() })) // only one criterion
+    await assertSucceeds(setDoc(doc(db, 'reviews/r5_w1'), { requestId: 'r5', workerId: 'w1', clientId: 'client1', rating: 5, text: '', createdAt: serverTimestamp() })) // the older shape still works
+  })
+
+  const clientReview = (uid: string, over: Record<string, unknown> = {}, requestId = 'r5') => setDoc(doc(ctx(uid).firestore(), `clientReviews/${requestId}_${uid}`), { requestId, workerId: uid, clientId: 'client1', clarity: 4, text: 'Clear photos', createdAt: serverTimestamp(), ...over })
+  it('the worker of a confirmed job rates how clear the client\'s request was, once', async () => {
+    await assertFails(clientReview('w1', {}, 'r2')); await assertFails(clientReview('w1', {}, 'r3')); await assertFails(clientReview('w1', {}, 'r4')) // accepted, agreed, done: not confirmed yet
+    await assertSucceeds(clientReview('w1')); await assertFails(clientReview('w1'))
+  })
+  it('refuses: another worker, the wrong client, a bad score, an id that does not match, contact details, extra fields', async () => {
+    await assertFails(clientReview('w2')); await assertFails(clientReview('w1', { clientId: 'client2' }))
+    for (const bad of [{ clarity: 0 }, { clarity: 6 }, { clarity: 3.5 }, { text: 'call me on 01012345678' }, { extra: 1 }, { workerId: 'w2' }]) await assertFails(clientReview('w1', bad))
+    await assertFails(setDoc(doc(ctx('w1').firestore(), 'clientReviews/other_w1'), { requestId: 'r5', workerId: 'w1', clientId: 'client1', clarity: 4, text: '', createdAt: serverTimestamp() }))
+    await assertFails(setDoc(doc(ctx('client1').firestore(), 'clientReviews/r5_client1'), { requestId: 'r5', workerId: 'client1', clientId: 'client1', clarity: 5, text: '', createdAt: serverTimestamp() })) // a client cannot rate themselves
+  })
+  it('anyone signed in can read them, nobody can change or delete one', async () => {
+    await assertSucceeds(clientReview('w1'))
+    await assertSucceeds(getDoc(doc(ctx('w2').firestore(), 'clientReviews/r5_w1'))); await assertSucceeds(getDocs(query(collection(ctx('w2').firestore(), 'clientReviews'), where('clientId', '==', 'client1'))))
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'clientReviews/r5_w1')))
+    await assertFails(updateDoc(doc(ctx('w1').firestore(), 'clientReviews/r5_w1'), { clarity: 5 })); await assertFails(deleteDoc(doc(ctx('w1').firestore(), 'clientReviews/r5_w1')))
+  })
+})
+
+describe('notifications for negotiation and ratings', () => {
+  const notif = (uid: string, toId: string, type: string, over: Record<string, unknown> = {}, requestId = 'r1', workerId = 'w1') => setDoc(doc(ctx(uid).firestore(), `notifications/${toId}/items/${requestId}_${workerId}_${type}_abc123`), { type, requestId, fromId: uid, message: 'Price update', read: false, createdAt: serverTimestamp(), ...over })
+  const seedOffer = () => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'offers/r1_w1'), { requestId: 'r1', workerId: 'w1', clientId: 'client1', workerName: 'W', title: 'Job r1', priceCents: 15000, note: '', lastBy: 'worker', clientOk: false, round: 1, status: 'open', createdAt: Timestamp.now(), updatedAt: Timestamp.now() }) })
+  it('a worker who sent a price can tell the request\'s client, nobody else can', async () => {
+    await assertFails(notif('w1', 'client1', 'offer')); await seedOffer()
+    await assertSucceeds(notif('w1', 'client1', 'offer', { message: 'W suggests $150.00 instead of $120.00: Job r1' }))
+    await assertFails(notif('w2', 'client1', 'offer')); await assertFails(notif('w1', 'client2', 'offer')); await assertFails(notif('w1', 'client1', 'offer', { message: 'call me on 01012345678' }))
+  })
+  it('the client can answer that worker (counter, agreed, declined), only the request\'s client and only to a worker who sent a price', async () => {
+    await assertFails(notif('client1', 'w1', 'offer_reply')); await seedOffer()
+    await assertSucceeds(notif('client1', 'w1', 'offer_reply', { message: 'The client agreed to $150.00. Confirm to take the service: Job r1' }))
+    await assertFails(notif('client2', 'w1', 'offer_reply')); await assertFails(notif('w1', 'w1', 'offer_reply')); await assertFails(notif('client1', 'w2', 'offer_reply'))
+  })
+  it('the worker of a job can tell the client they were rated', async () => {
+    await assertSucceeds(notif('w1', 'client1', 'client_reviewed', { message: 'The worker rated how clear your request was: 4 of 5.' }, 'r5'))
+    await assertFails(notif('w2', 'client1', 'client_reviewed', {}, 'r5')); await assertFails(notif('client1', 'w1', 'client_reviewed', {}, 'r5'))
+  })
+})
+
+// ---------------------------------------------------------------- the client makes the deal, and a taken request allows nothing more
+// NOTE: like the rest of this file these need the emulator (npm run test:rules). They were written without being able to run it: run them before deploying the rules.
+describe('the client agrees to a worker\'s price (the deal is made by the client)', () => {
+  const offerOf = (over: Record<string, unknown> = {}) => ({ requestId: 'r1', workerId: 'w1', clientId: 'client1', workerName: 'W', title: 'Job r1', priceCents: 15000, note: 'Parts extra', lastBy: 'worker', clientOk: false, round: 1, status: 'open', createdAt: Timestamp.now(), updatedAt: Timestamp.now(), ...over })
+  const seedOffer = (over: Record<string, unknown> = {}, id = 'r1_w1') => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), `offers/${id}`), offerOf(over)) })
+  const claimData = (w: string, over: Record<string, unknown> = {}) => ({ workerId: w, requestId: 'r1', clientId: 'client1', categoryId: 'cleaning', categoryName: 'Cleaning', title: 'Job r1', workerName: 'W', status: 'accepted', clientAgreed: true, agreedAt: serverTimestamp(), quotedCents: 15000, note: 'Parts extra', createdAt: serverTimestamp(), ...over })
+
+  /** The deal as the app writes it: request counter + claim + offer closed (+ the plan counters when `billed`). `skip*`/`over`/`bump` break one part. */
+  async function clientDeal(uid = 'client1', opts: { w?: string; over?: Record<string, unknown>; closeOffer?: boolean; billed?: boolean; skipWorker?: boolean; skipClient?: boolean; bump?: number; lastWorkerId?: string } = {}) {
+    const c = ctx(uid); const db = c.firestore(); const w = opts.w ?? 'w1'; const key = billKey('a', 'r1', w)
+    return runTransaction(db, async (tx) => {
+      const rref = doc(db, 'requests/r1'); const r = (await tx.get(rref)).data() as { claimsCount: number; workersNeeded: number }
+      const wSnap = opts.billed ? await tx.get(doc(db, `billing/${w}`)) : null; const cSnap = opts.billed ? await tx.get(doc(db, `billing/${uid}`)) : null
+      const n = r.claimsCount + 1
+      tx.update(rref, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open', lastWorkerId: opts.lastWorkerId ?? w })
+      tx.set(doc(db, `requests/r1/claims/${w}`), { ...claimData(w, opts.billed ? { billCounted: true } : {}), ...opts.over })
+      if (opts.closeOffer !== false) tx.update(doc(db, `offers/r1_${w}`), { status: 'agreed', updatedAt: serverTimestamp() })
+      if (opts.billed && wSnap && cSnap) {
+        if (!opts.skipWorker) { if (wSnap.exists()) tx.update(doc(db, `billing/${w}`), { ...afterAccept(wSnap.data() as never, 'worker', key), wCount: (wSnap.data() as { wCount: number }).wCount + 1 + (opts.bump ?? 0) }); else tx.set(doc(db, `billing/${w}`), firstBilling('worker', key)) }
+        if (!opts.skipClient) { if (cSnap.exists()) tx.update(doc(db, `billing/${uid}`), afterAccept(cSnap.data() as never, 'client', key)); else tx.set(doc(db, `billing/${uid}`), firstBilling('client', key)) }
+      }
+    })
+  }
+  const setFees = (on: boolean, freeWorker = 2) => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, disputeAfterReopens: 2, feesEnabled: on, freeJobsWorker: freeWorker, freeJobsClient: 2 }) })
+
+  it('creates the claim at exactly the worker\'s price, with the deal made, and shares the address with that worker', async () => {
+    await seedOffer(); await assertSucceeds(clientDeal())
+    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'requests/r1/private/location')))
+    const o = await readDoc('offers/r1_w1'); if (o?.status !== 'agreed') throw new Error('the offer should be closed')
+  })
+  it('refuses another price, another note or name, a missing or made-up agreedAt, or an offer left open', async () => {
+    await seedOffer()
+    await assertFails(clientDeal('client1', { over: { quotedCents: 14000 } })); await assertFails(clientDeal('client1', { over: { quotedCents: 15001 } }))
+    await assertFails(clientDeal('client1', { over: { note: 'Free parts' } })); await assertFails(clientDeal('client1', { over: { workerName: 'Someone else' } }))
+    await assertFails(clientDeal('client1', { over: { agreedAt: Timestamp.fromMillis(Date.now() - 60_000) } })); await assertFails(clientDeal('client1', { over: { clientAgreed: false } }))
+    await assertFails(clientDeal('client1', { over: { clientId: 'client2' } })); await assertFails(clientDeal('client1', { closeOffer: false }))
+  })
+  it('refuses a client who does not own the request, a price the client sent themselves, a closed offer, or a worker who is suspended or hidden', async () => {
+    await seedOffer(); await assertFails(clientDeal('client2'))
+    await seedOffer({ lastBy: 'client', clientOk: true }); await assertFails(clientDeal())
+    await seedOffer({ status: 'declined' }); await assertFails(clientDeal())
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'offers/r1_w3'), offerOf({ workerId: 'w3' })); await updateDoc(doc(c.firestore(), 'users/w3'), { status: 'suspended' }) })
+    await assertFails(clientDeal('client1', { w: 'w3' }))
+  })
+  it('refuses a request counter that names a different worker than the claim, and a second deal beyond the number of workers needed', async () => {
+    await seedOffer(); await assertFails(clientDeal('client1', { lastWorkerId: 'w2' }))
+    await seedOffer({ workerId: 'w2' }, 'r1_w2'); await seedOffer({ workerId: 'w3' }, 'r1_w3')
+    await assertSucceeds(clientDeal('client1', { w: 'w2' })); await assertSucceeds(accept('w1')); await assertFails(clientDeal('client1', { w: 'w3' })) // r1 needs 2 workers
+  })
+  it('nobody but the owner can bump a request counter that way', async () => {
+    await seedOffer(); await assertFails(clientDeal('w2')); await assertFails(clientDeal('w1'))
+  })
+
+  describe('with plans on', () => {
+    it('counts the service for the worker and the client in the same transaction', async () => {
+      await setFees(true); await seedOffer(); await assertSucceeds(clientDeal('client1', { billed: true }))
+      const w = await readDoc('billing/w1'); const c = await readDoc('billing/client1'); if (w?.wCount !== 1 || c?.cCount !== 1) throw new Error('both counters should be 1')
+    })
+    it('adds to counters that already exist', async () => {
+      await setFees(true); await seedOffer()
+      await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'billing/w1'), { wCount: 1, wBought: 0, wKey: 'x', cCount: 0, cBought: 0, cKey: '' }); await setDoc(doc(c.firestore(), 'billing/client1'), { wCount: 0, wBought: 0, wKey: '', cCount: 1, cBought: 0, cKey: 'x' }) })
+      await assertSucceeds(clientDeal('client1', { billed: true }))
+    })
+    it('refuses it when the worker has used all their free and bought services (the pause)', async () => {
+      await setFees(true, 2); await seedOffer()
+      await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'billing/w1'), { wCount: 2, wBought: 0, wKey: 'x', cCount: 0, cBought: 0, cKey: '' }) })
+      await assertFails(clientDeal('client1', { billed: true }))
+      await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'billing/w1'), { wCount: 2, wBought: 3, wKey: 'x', cCount: 0, cBought: 0, cKey: '' }) }); await assertSucceeds(clientDeal('client1', { billed: true }))
+    })
+    it('refuses it without the counters, with a counter bumped by more than one, or a claim that says it is not counted', async () => {
+      await setFees(true); await seedOffer()
+      await assertFails(clientDeal('client1', { billed: true, skipWorker: true })); await assertFails(clientDeal('client1', { billed: true, skipClient: true })); await assertFails(clientDeal('client1', { billed: true, bump: 1 }))
+      await assertFails(clientDeal('client1')) // billCounted must be true while plans are on
+    })
+    it('refuses "counted" claims while plans are off', async () => { await setFees(false); await seedOffer(); await assertFails(clientDeal('client1', { billed: true })) })
+    it('nobody can bump a worker\'s counter without a deal in the same transaction', async () => {
+      await setFees(true); await seedOffer()
+      await assertFails(setDoc(doc(ctx('client1').firestore(), 'billing/w1'), { wCount: 1, wBought: 0, wKey: billKey('a', 'r1', 'w1'), cCount: 0, cBought: 0, cKey: '' }))
+      await assertFails(setDoc(doc(ctx('client2').firestore(), 'billing/client2'), { wCount: 0, wBought: 0, wKey: '', cCount: 1, cBought: 0, cKey: billKey('a', 'r1', 'w1') }))
+    })
+  })
+})
+
+describe('a request that was taken allows no more negotiation', () => {
+  const offerOf = (over: Record<string, unknown> = {}) => ({ requestId: 'r1', workerId: 'w1', clientId: 'client1', workerName: 'W', title: 'Job r1', priceCents: 15000, note: '', lastBy: 'worker', clientOk: false, round: 1, status: 'open', createdAt: Timestamp.now(), updatedAt: Timestamp.now(), ...over })
+  const seedOffer = (over: Record<string, unknown> = {}) => env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'offers/r1_w1'), offerOf(over)) })
+  const answer = (uid: string, change: Record<string, unknown>) => updateDoc(doc(ctx(uid).firestore(), 'offers/r1_w1'), { ...change, updatedAt: serverTimestamp() })
+  const fill = async () => { await assertSucceeds(accept('w2')); await assertSucceeds(accept('w3')) } // r1 needs 2 workers
+
+  it('while the request is open the client can answer (control)', async () => { await seedOffer(); await assertSucceeds(answer('client1', { clientOk: true })) })
+  it('once it is filled the client cannot counter or agree, the worker cannot counter, and nobody can confirm', async () => {
+    await seedOffer(); await fill()
+    await assertFails(answer('client1', { clientOk: true })); await assertFails(answer('client1', { priceCents: 13000, note: '', lastBy: 'client', clientOk: true, round: 2 }))
+    await seedOffer({ lastBy: 'client', clientOk: true, priceCents: 13000 }); await assertFails(answer('w1', { priceCents: 14000, note: '', lastBy: 'worker', clientOk: false, round: 2 }))
+  })
+  it('a new offer cannot be sent on it either', async () => { await fill(); await assertFails(setDoc(doc(ctx('w1').firestore(), 'offers/r1_w1'), { ...offerOf(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() })) })
+  it('closing the offer (decline by the client, withdraw by the worker) is still possible, to clean up', async () => {
+    await seedOffer(); await fill(); await assertSucceeds(answer('client1', { status: 'declined' })); await seedOffer(); await assertSucceeds(answer('w1', { status: 'withdrawn' }))
+  })
+  it('it becomes negotiable again if the accepted worker is cancelled and the request reopens', async () => {
+    await seedOffer(); await fill(); await assertFails(answer('client1', { clientOk: true }))
+    await env.withSecurityRulesDisabled(async (c) => { await updateDoc(doc(c.firestore(), 'requests/r1'), { claimsCount: 1, status: 'open' }) }); await assertSucceeds(answer('client1', { clientOk: true }))
+  })
+  it('a worker who sent a price can still read the request when it is full, to see that it was taken; one who did not cannot', async () => {
+    await seedOffer(); await fill()
+    await assertSucceeds(getDoc(doc(ctx('w1').firestore(), 'requests/r1'))); await assertFails(getDoc(doc(ctx('wpaint').firestore(), 'requests/r1')))
   })
 })

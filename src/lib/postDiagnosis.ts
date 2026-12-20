@@ -45,7 +45,7 @@ export async function diagnosePostDenied(uid: string, state: string, categoryIds
     if (b?.exists()) {
       const bd = b.data() as { cCount?: number; cBought?: number }
       const free = Number((cfg?.data() as { freeJobsClient?: number } | undefined)?.freeJobsClient ?? 10)
-      if ((bd.cCount ?? 0) >= free + (bd.cBought ?? 0)) problems.push('The free jobs are used up and no plan was bought (plans are switched on).')
+      if ((bd.cCount ?? 0) >= free + (bd.cBought ?? 0)) problems.push('The free services are used up and no plan was bought (plans are switched on).')
     }
   }
 

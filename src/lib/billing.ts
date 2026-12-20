@@ -16,8 +16,8 @@ export async function getBilling(uid: string): Promise<BillingDoc | null> {
 export class BillingPausedError extends Error {
   constructor(public side: Side) {
     super(side === 'worker'
-      ? 'You have used all your jobs. Choose a plan in "Plans" and you can accept requests again right away.'
-      : 'You have used all your jobs. Choose a plan in "Plans" and you can post requests again right away.')
+      ? 'You have used all your services. Choose a plan in "Plans" and you can accept requests again right away.'
+      : 'You have used all your services. Choose a plan in "Plans" and you can post requests again right away.')
     this.name = 'BillingPausedError'
   }
 }

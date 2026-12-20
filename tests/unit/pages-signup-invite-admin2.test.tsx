@@ -110,8 +110,8 @@ describe('Invite page', () => {
     h.refCfg = { referralEnabled: false, referralFreeJobs: 2, referralBadgeAt: 3 }; await mount(<Invite />); expect(text()).toContain('not open yet'); expect(q('input[aria-label="Your invite link"]')).toBeNull()
   })
   it('shows the person\'s own link and the reward in the steps', async () => {
-    await mount(<Invite />); expect(q<HTMLInputElement>('input[readonly]')!.value).toBe('https://site.example/signup?ref=u1'); expect(text()).toContain('get 2 free jobs')
-    unmount(); h.refCfg = { referralEnabled: true, referralFreeJobs: 1, referralBadgeAt: 3 }; await mount(<Invite />); expect(text()).toContain('get 1 free job')
+    await mount(<Invite />); expect(q<HTMLInputElement>('input[readonly]')!.value).toBe('https://site.example/signup?ref=u1'); expect(text()).toContain('get 2 free services')
+    unmount(); h.refCfg = { referralEnabled: true, referralFreeJobs: 1, referralBadgeAt: 3 }; await mount(<Invite />); expect(text()).toContain('get 1 free service')
   })
   it('copies the link, or says how to copy it by hand', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined); Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
@@ -126,7 +126,7 @@ describe('Invite page', () => {
   })
   it('counts invited, waiting and rewarded, and lists the rewards', async () => {
     h.myInvites.mockResolvedValue([ref(), ref({ id: 'r2', freeJobs: 1 }), ref({ id: 'r3', status: 'pending' })]); await mount(<Invite />)
-    expect(text()).toContain('Invited: 3'); expect(text()).toContain('Waiting for review: 1'); expect(text()).toContain('Rewarded: 2'); expect(text()).toContain('2 of 3'); expect(text()).toContain('2 free jobs added'); expect(text()).toContain('1 free job added')
+    expect(text()).toContain('Invited: 3'); expect(text()).toContain('Waiting for review: 1'); expect(text()).toContain('Rewarded: 2'); expect(text()).toContain('2 of 3'); expect(text()).toContain('2 free services added'); expect(text()).toContain('1 free service added')
   })
   it('awards the Community builder badge at the configured number of rewards', async () => {
     h.myInvites.mockResolvedValue([ref(), ref({ id: 'r2' }), ref({ id: 'r3' })]); await mount(<Invite />); expect(text()).toContain('Community builder. Thank you')
@@ -134,7 +134,7 @@ describe('Invite page', () => {
   it('shows zeros when the invites cannot be read', async () => { h.myInvites.mockRejectedValue(new Error('x')); await mount(<Invite />); expect(text()).toContain('Invited: 0') })
   it('tells an invited person what their invitation means in each state', async () => {
     h.myInvitation.mockResolvedValue({ id: 'a', status: 'pending' }); await mount(<Invite />); expect(text()).toContain('You were invited to Helpnear by a friend'); unmount()
-    h.myInvitation.mockResolvedValue({ id: 'a', status: 'rewarded', rewardedAt: { toDate: () => new Date(2026, 0, 5) } }); await mount(<Invite />); expect(text()).toContain('Your friend earned their free jobs (Jan 5, 2026)'); unmount()
+    h.myInvitation.mockResolvedValue({ id: 'a', status: 'rewarded', rewardedAt: { toDate: () => new Date(2026, 0, 5) } }); await mount(<Invite />); expect(text()).toContain('Your friend earned their free services (Jan 5, 2026)'); unmount()
     h.myInvitation.mockResolvedValue({ id: 'a', status: 'rejected' }); await mount(<Invite />); expect(text()).toContain('not eligible for a reward')
   })
 })
@@ -224,7 +224,7 @@ describe('admin: invitations (Referrals)', () => {
     expect(h.listReferrals).toHaveBeenLastCalledWith('rewarded'); expect(text()).toContain('2 طلب مجاني'); expect(button('اعتماد المكافأة')).toBeNull()
     h.listReferrals.mockResolvedValue([]); await click(button('مرفوضة')); expect(text()).toContain('لا توجد دعوات في هذه الحالة')
   })
-  it('approves after confirmation: the inviter gets the configured free jobs, and the list reloads', async () => {
+  it('approves after confirmation: the inviter gets the configured free services, and the list reloads', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false); await mount(<Referrals />)
     await click(button('اعتماد المكافأة')); expect(h.decideReferral).not.toHaveBeenCalled(); confirm.mockReturnValue(true); await click(button('اعتماد المكافأة'))
     expect(h.decideReferral).toHaveBeenCalledWith('u1', 'invitee1', { freeJobs: 2 }); expect(text()).toContain('تم اعتماد المكافأة'); expect(h.listReferrals).toHaveBeenCalledTimes(2)

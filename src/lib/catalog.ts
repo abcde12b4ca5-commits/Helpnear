@@ -39,6 +39,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   noShowFreezeAt: 2,
   noShowFreezeDays: 30,
   noShowWindowDays: 180,
+  clientCancelGraceMinutes: 30,
 }
 
 type RestValue = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null }

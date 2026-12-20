@@ -28,7 +28,7 @@ const DAY = 86_400_000
 const HOUR = 3_600_000
 const COUNTED = ['late_cancel', 'no_response', 'dispute'] // 'warning' and 'conduct' belong to the admin's own ladder; 'no_show' has its own limit (noShowFreezeAt)
 
-interface PolicyResult { disabled?: boolean; reminders?: number; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; photosCleared?: number; stoppedEarly: boolean }
+interface PolicyResult { disabled?: boolean; reminders?: number; ratingReminders?: number; autoConfirmed: number; released: number; strikes: number; frozen: number; flagged: number; noShows: number; referralsRewarded: number; photosCleared?: number; stoppedEarly: boolean }
 
 interface Doc { name: string; updateTime?: string; fields?: FsFields }
 class BudgetExceeded extends Error {}
@@ -126,9 +126,22 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
         const clientId = fsString(d.fields, 'clientId')
         if (!ids || !clientId) continue
         const message = `Reminder: "${fsString(d.fields, 'title').slice(0, 70)}" is scheduled ${when}.`
-        if (await notify(ids[1], ids[0], kind, message, { title: 'Job reminder', path: '/dashboard' })) result.reminders = (result.reminders ?? 0) + 1
-        if (await notify(clientId, ids[0], kind, message, { title: 'Job reminder', path: '/my-requests' })) result.reminders = (result.reminders ?? 0) + 1
+        if (await notify(ids[1], ids[0], kind, message, { title: 'Service reminder', path: '/dashboard' })) result.reminders = (result.reminders ?? 0) + 1
+        if (await notify(clientId, ids[0], kind, message, { title: 'Service reminder', path: '/my-requests' })) result.reminders = (result.reminders ?? 0) + 1
       }
+    }
+
+    // 0b) Rating reminder: a client whose job was confirmed about 24 hours ago and who has not rated the worker yet gets one reminder (stored notification + phone push).
+    //     Like the reminders above, each run looks only at the jobs that crossed the 24-hour line in the last ~25 minutes, and the fixed notification id makes a repeat harmless.
+    for (const d of await claims([eq('status', 'confirmed'), cmp('confirmedAt', 'LESS_THAN_OR_EQUAL', now - 24 * HOUR), cmp('confirmedAt', 'GREATER_THAN_OR_EQUAL', now - 24 * HOUR - 25 * 60_000)], 'confirmedAt', maxItems)) {
+      if (used > 26) break // keep room for the fair-use rules below
+      const ids = claimIds(d.name)
+      const clientId = fsString(d.fields, 'clientId')
+      if (!ids || !clientId) continue
+      if (await getDoc(`reviews/${ids[0]}_${ids[1]}`)) continue // already rated
+      const who = fsString(d.fields, 'workerName').slice(0, 40) || 'your worker'
+      const message = `How did ${who} do? Rate "${fsString(d.fields, 'title').slice(0, 60)}" in My requests: it takes 10 seconds and helps other clients.`
+      if (await notify(clientId, ids[0], 'ratereminder', message, { title: 'Rate your worker', path: '/my-requests' })) result.ratingReminders = (result.ratingReminders ?? 0) + 1
     }
 
     // 1) A job marked done and ignored by the client is confirmed automatically (protects the worker).
@@ -138,7 +151,7 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
       const ok = await patch(d.name, { status: str('confirmed'), confirmedAt: ts(now), autoConfirmed: { booleanValue: true } }, d.updateTime)
       if (!ok) continue // the client confirmed or reopened in the meantime
       result.autoConfirmed++
-      await notify(ids[1], ids[0], 'autoconfirm', `Confirmed automatically after ${cfg.autoConfirmDays} days without an answer from the client: ${fsString(d.fields, 'title')}`, { title: 'Your job was confirmed', path: '/dashboard' })
+      await notify(ids[1], ids[0], 'autoconfirm', `Confirmed automatically after ${cfg.autoConfirmDays} days without an answer from the client: ${fsString(d.fields, 'title')}`, { title: 'Your service was confirmed', path: '/dashboard' })
     }
 
     // 2) A worker who accepted but never got a price agreed within the time limit is released (slot freed, optional strike).
@@ -180,7 +193,7 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
       if (!res.ok) continue // someone changed the claim or request meanwhile: try again next run
       result.released++
       const title = fsString(d.fields, 'title')
-      await notify(workerId, requestId, 'released', `You were released from "${title}": ${reason}.`, { title: 'You were released from a job', path: '/dashboard' })
+      await notify(workerId, requestId, 'released', `You were released from "${title}": ${reason}.`, { title: 'You were released from a service', path: '/dashboard' })
       await notify(fsString(d.fields, 'clientId'), requestId, 'released', `A worker was released from "${title}": ${reason}. Another worker can accept now.`, { title: 'A worker was released from your request', path: '/my-requests' })
       if (cfg.noResponseStrikes && await create('strikes', `${requestId}_${workerId}_noresp`, {
         userId: str(workerId), role: str('worker'), type: str('no_response'), requestId: str(requestId), note: str(reason), createdAt: ts(now), by: str('system'),
@@ -276,7 +289,7 @@ export async function runPolicy(env: Env, now = Date.now()): Promise<PolicyResul
         })
         if (!res.ok) continue // an admin or another run changed it meanwhile: try again next run
         result.referralsRewarded++
-        await notify(inviterId, `referral-${inviteeId.slice(0, 12)}`, 'refreward', `Your invited friend's first job was confirmed. ${cfg.referralFreeJobs} free job${cfg.referralFreeJobs === 1 ? '' : 's'} added to your account.`, { title: 'Free jobs added', path: '/notifications' })
+        await notify(inviterId, `referral-${inviteeId.slice(0, 12)}`, 'refreward', `Your invited friend's first service was confirmed. ${cfg.referralFreeJobs} free service${cfg.referralFreeJobs === 1 ? '' : 's'} added to your account.`, { title: 'Free services added', path: '/notifications' })
       }
     }
 

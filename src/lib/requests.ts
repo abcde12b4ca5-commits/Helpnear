@@ -26,9 +26,10 @@ import { getAppConfig } from './catalog'
 import { clearCache } from './cache'
 import { BillingPausedError, getBilling, isPaused, readBilling, writeAccept, writeCancel } from './billing'
 import { cityAreaMatches, haversineMiles } from './geo'
+import { formatCents, priceLabel } from './money'
 import { sendNotification } from './notifications'
 import { notifyAdmin, notifyEvent, notifyNewRequest } from './push'
-import type { ClaimDoc, ClaimStatus, LocationDoc, PhotosDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
+import type { ClaimDoc, ClaimStatus, LocationDoc, OfferDoc, PhotosDoc, RequestDoc, StrikeDoc, Urgency, WorkerDoc } from './types'
 
 const PAGE_SIZE = 20
 export type Cursor = QueryDocumentSnapshot<DocumentData> | null
@@ -44,8 +45,10 @@ export interface PositionInput {
   workersNeeded: number
   title: string
   description: string
-  /** Up to two compressed photos (data URLs), see lib/photos.ts. */
+  /** One or two compressed photos (data URLs), see lib/photos.ts. At least one is required. */
   images: string[]
+  /** What the client pays per worker, in cents ($1 to $10,000). A worker who accepts at this price makes the deal at once. */
+  offerCents: number
 }
 
 export interface NewRequestInput {
@@ -59,7 +62,6 @@ export interface NewRequestInput {
   /** Neighborhood inside the city ('' = whole city). */
   area: string
   urgency: Urgency
-  budgetRange: string
   /** When the client wants the work done. The request stays open for workers until then. */
   scheduledAt: Date
   /** Exact place (pin + address details + landmark). Kept in a private document, shown only to the client and the worker the client agrees to. */
@@ -83,12 +85,16 @@ export async function createRequests(input: NewRequestInput): Promise<string[]> 
   const billingRead = getBilling(input.clientId)
   billingRead.catch(() => undefined) // if the config read fails first, this one must not become an unhandled rejection
   const config = await getAppConfig()
-  // Plans: a client who used up the free jobs and every plan must buy one first. The rules enforce this too; this gives a clear message.
+  // Plans: a client who used up the free services and every plan must buy one first. The rules enforce this too; this gives a clear message.
   if (config.feesEnabled && isPaused(config, await billingRead, 'client')) throw new BillingPausedError('client')
   const groupId = doc(collection(db, 'requests')).id // 20 letters and digits
   const { location, positions, scheduledAt, ...shared } = input
   // The request stays open until the appointment, so workers can accept any time before it.
   const when = Timestamp.fromDate(scheduledAt)
+  for (const p of positions) {
+    if (p.images.length < 1) throw new Error('Add at least one photo of the service to every request.')
+    if (!Number.isInteger(p.offerCents) || p.offerCents < 100 || p.offerCents > 1_000_000) throw new Error('Enter your price in dollars, from $1 to $10,000.')
+  }
   const batch = writeBatch(db)
   batch.set(doc(db, `rate/${input.clientId}`), { lastPostAt: serverTimestamp(), groupId })
   const ids = positions.map((p, i) => {
@@ -96,6 +102,7 @@ export async function createRequests(input: NewRequestInput): Promise<string[]> 
     const { images, ...position } = p
     batch.set(ref, {
       ...shared, ...position,
+      budgetRange: priceLabel(p.offerCents), // the same price as text, for lists and older screens
       groupId, groupSize: positions.length,
       status: 'open',
       claimsCount: 0,
@@ -209,16 +216,24 @@ export async function saveClaimedIds(workerId: string, ids: string[]): Promise<v
 
 const claimRef = (requestId: string, workerId: string) => doc(db, `requests/${requestId}/claims/${workerId}`)
 
-/** Worker accepts a request with a price and a short scope note. Takes one of the client's open worker slots.
- *  With commissions on, the same transaction counts the job for the worker and for the client; a worker who reached the admin's number is paused. */
-export async function acceptRequest(args: { requestId: string; workerId: string; workerName: string; quotedCents: number; note: string }): Promise<void> {
-  const { requestId, workerId, workerName, quotedCents, note } = args
+/** How a service is taken:
+ *  'posted': the worker accepts exactly the price the client posted. The deal is made at once (price agreed, address shared) and the client is told.
+ *  'offer':  a negotiation ends in a deal, at the price on the table. The worker makes it when the client had sent that price; with `by: 'client'` the CLIENT makes it
+ *            the moment they agree to the price the worker sent. The offer is closed in the same transaction.
+ *  none:     the older flow for requests without a posted price: the worker quotes `quotedCents` and the client still has to agree.
+ *  All of them take one of the client's worker slots. With commissions on, the same transaction counts the service for the worker and for the client;
+ *  a worker who reached the admin's number is paused. */
+export async function acceptRequest(args: { requestId: string; workerId: string; workerName: string; quotedCents?: number; note: string; via?: 'posted' | 'offer'; by?: 'client' }): Promise<void> {
+  const { requestId, workerId, workerName, note: workerNote, via, by } = args
   let r!: RequestDoc
+  let dealCents = 0
+  let agreedNow = false as boolean // set inside the transaction below
   const attempt = async (counting: boolean, config: Awaited<ReturnType<typeof getAppConfig>>): Promise<void> => {
     await runTransaction(db, async (tx) => {
       const reqRef = doc(db, `requests/${requestId}`)
-      let reqSnap, cSnap
-      try { [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(requestId, workerId))]) } catch (e) {
+      const offerRef = doc(db, `offers/${requestId}_${workerId}`)
+      let reqSnap, cSnap, oSnap
+      try { [reqSnap, cSnap, oSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(requestId, workerId)), via === 'offer' ? tx.get(offerRef) : Promise.resolve(null)]) } catch (e) {
         // The rules let a worker read a request only while it is open (or once they have answered it), so a request that was just filled, cancelled or expired is refused here.
         // Say that, instead of the generic "Not allowed. Wait a minute between posts" that a permission error would turn into.
         if ((e as { code?: string }).code === 'permission-denied') throw new Error('This request is no longer open.', { cause: e })
@@ -228,18 +243,35 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
       r = reqSnap.data() as RequestDoc
       if (cSnap.exists()) throw new Error('You already responded to this request.')
       if (r.status !== 'open' || r.expiresAt.toMillis() <= Date.now()) throw new Error('This request is no longer open.')
-      if (r.claimsCount >= r.workersNeeded) throw new Error('This request already has all the workers it needs.')
+      if (r.claimsCount >= r.workersNeeded) throw new Error(by === 'client' ? 'Your request already has all the workers it needs.' : 'Another worker already took this request: it already has all the workers it needs.')
+      let cents = args.quotedCents ?? 0
+      let note = workerNote
+      agreedNow = false
+      if (via === 'posted') {
+        if (!r.offerCents) throw new Error('This request has no posted price. Send your own price instead.')
+        cents = r.offerCents; agreedNow = true
+      } else if (via === 'offer') {
+        const o = oSnap?.exists() ? (oSnap.data() as OfferDoc) : null
+        if (by === 'client') {
+          if (!o || o.status !== 'open' || o.lastBy !== 'worker') throw new Error('This price is no longer available.')
+        } else if (!o || o.status !== 'open' || !o.clientOk) throw new Error('The client has not agreed to this price yet.')
+        cents = o.priceCents; note = o.note; agreedNow = true
+      }
+      dealCents = cents
       // all reads first (a transaction cannot read after it wrote)
       const [wb, cb] = counting ? await Promise.all([readBilling(tx, workerId), readBilling(tx, r.clientId)]) : [null, null]
       if (counting && isPaused(config, wb?.data, 'worker')) throw new BillingPausedError('worker')
       const n = r.claimsCount + 1
-      tx.update(reqRef, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open' })
+      // the client's own deal also names the worker on the request (the rules use it to find the new claim)
+      tx.update(reqRef, { claimsCount: n, status: n >= r.workersNeeded ? 'filled' : 'open', ...(by === 'client' ? { lastWorkerId: workerId } : {}) })
       tx.set(claimRef(requestId, workerId), {
         workerId, requestId, clientId: r.clientId, categoryId: r.categoryId, categoryName: r.categoryName, title: r.title, workerName,
-        status: 'accepted', clientAgreed: false, quotedCents, note, createdAt: serverTimestamp(),
+        status: 'accepted', clientAgreed: agreedNow, quotedCents: cents, note, createdAt: serverTimestamp(),
+        ...(agreedNow ? { agreedAt: serverTimestamp() } : {}),
         ...(r.scheduledAt ? { scheduledAt: r.scheduledAt } : {}),
         ...(counting ? { billCounted: true } : {}),
       })
+      if (via === 'offer') tx.update(offerRef, { status: 'agreed', updatedAt: serverTimestamp() })
       if (counting && wb && cb) {
         writeAccept(tx, workerId, 'worker', wb, requestId, workerId)
         writeAccept(tx, r.clientId, 'client', cb, requestId, workerId)
@@ -258,7 +290,15 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
       else throw e
     } else throw e
   }
-  void sendNotification({ toId: r.clientId, fromId: workerId, workerId, requestId, type: 'claim', message: `${workerName} accepted your request: ${r.title}` })
+  if (by === 'client') {
+    void sendNotification({ toId: workerId, fromId: r.clientId, workerId, requestId, type: 'offer_reply', message: `The client agreed to ${formatCents(dealCents)}. The service is yours: ${r.title}` })
+    void notifyEvent('offer_agreed', requestId, workerId)
+    return
+  }
+  void sendNotification({
+    toId: r.clientId, fromId: workerId, workerId, requestId, type: 'claim',
+    message: agreedNow ? `${workerName} accepted your request and the price is agreed: ${r.title}` : `${workerName} accepted your request: ${r.title}`,
+  })
   void notifyEvent('accepted', requestId)
 }
 
@@ -303,7 +343,7 @@ export async function reopenClaim(c: ClaimDoc): Promise<'reopened' | 'disputed'>
     : { status: 'accepted', reopenCount: next })
   void sendNotification({
     toId: c.workerId, fromId: c.clientId, workerId: c.workerId, requestId: c.requestId, type: 'reopened',
-    message: dispute ? `This job is now under admin review: ${c.title}.` : `The client says the work is not finished: ${c.title}.`,
+    message: dispute ? `This service is now under admin review: ${c.title}.` : `The client says the work is not finished: ${c.title}.`,
   })
   void notifyEvent('reopened', c.requestId, c.workerId)
   if (dispute) void notifyAdmin('dispute', c.requestId, c.workerId)
@@ -323,27 +363,38 @@ export async function openDispute(c: ClaimDoc, by: 'worker' | 'client', reason: 
 }
 
 /** Either side cancels before the job is marked done. Frees the worker slot so another worker can accept.
- *  A counted job is taken back out of both people's commission counters in the same transaction. */
+ *  A counted job is taken back out of both people's commission counters in the same transaction.
+ *  A client who cancels inside the grace window (Admin > Settings, default 30 minutes) after a deal that was made without pressing agree (posted price or negotiation)
+ *  does not get a late-cancel strike: the rules compute the same thing from the server clock. */
 export async function cancelClaim(c: ClaimDoc, by: 'worker' | 'client', reason: string, noShow = false): Promise<void> {
-  await runTransaction(db, async (tx) => {
+  const config = await getAppConfig()
+  const graceMs = (config.clientCancelGraceMinutes ?? 30) * 60_000
+  const run = (flipGrace: boolean) => runTransaction(db, async (tx) => {
     const reqRef = doc(db, `requests/${c.requestId}`)
     const [reqSnap, cSnap] = await Promise.all([tx.get(reqRef), tx.get(claimRef(c.requestId, c.workerId))])
-    if (!reqSnap.exists() || !cSnap.exists()) throw new Error('This job no longer exists.')
+    if (!reqSnap.exists() || !cSnap.exists()) throw new Error('This service no longer exists.')
     const cur = cSnap.data() as ClaimDoc
-    if (cur.status !== 'accepted') throw new Error('This job can no longer be cancelled.')
+    if (cur.status !== 'accepted') throw new Error('This service can no longer be cancelled.')
     const r = reqSnap.data() as RequestDoc
     const counted = cur.billCounted === true
     const [wb, cb] = counted ? await Promise.all([readBilling(tx, cur.workerId), readBilling(tx, cur.clientId)]) : [null, null]
-    // cancelWasLate: the client had already agreed, so this cancellation counts as a strike (applied by the scheduled worker)
+    const inGrace = by === 'client' && cur.agreedAt != null && Date.now() < cur.agreedAt.toMillis() + graceMs
+    // cancelWasLate: the client had already agreed, so this cancellation counts as a strike (applied by the scheduled worker), unless the client is inside the grace window
+    const late = cur.clientAgreed === true && !(flipGrace ? !inGrace : inGrace)
     tx.update(claimRef(c.requestId, c.workerId), noShow
       ? { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: false, noShow: true }
-      : { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: cur.clientAgreed === true })
+      : { status: 'cancelled', cancelledBy: by, cancelReason: reason, cancelledAt: serverTimestamp(), cancelWasLate: late })
     tx.update(reqRef, { claimsCount: Math.max(0, r.claimsCount - 1), status: r.status === 'filled' ? 'open' : r.status, lastWorkerId: c.workerId })
     if (counted && wb && cb) {
       writeCancel(tx, cur.workerId, 'worker', wb, c.requestId, c.workerId)
       writeCancel(tx, cur.clientId, 'client', cb, c.requestId, c.workerId)
     }
   })
+  try { await run(false) } catch (e) {
+    // Right at the edge of the window this browser's clock and the server's can disagree; the rules decide, so try once with the other answer.
+    if (!noShow && by === 'client' && c.agreedAt != null && (e as { code?: string }).code === 'permission-denied') await run(true)
+    else throw e
+  }
   const toWorker = by === 'client'
   void sendNotification({
     toId: toWorker ? c.workerId : c.clientId, fromId: toWorker ? c.clientId : c.workerId, workerId: c.workerId, requestId: c.requestId,
@@ -360,7 +411,9 @@ export async function getWorkerClaims(workerId: string, status: ClaimStatus | nu
   return { items: snap.docs.map(toClaim), cursor: snap.docs[snap.docs.length - 1] ?? after, done: snap.size < PAGE_SIZE }
 }
 
-export interface Stats { active: number; waitingConfirmation: number; completed: number; totalCents: number; requests?: number; openCents: number }
+export interface Stats { active: number; waitingConfirmation: number; completed: number; totalCents: number; requests?: number; openCents: number
+  /** Every service ever accepted and not cancelled (in progress + waiting for the client + completed + disputed). Counted from the claims themselves, so it works with plans on or off. */
+  accepted: number }
 
 /** Counts and sums are computed by Firestore aggregation queries (about 1 read per 1000 matching docs), so they cannot be forged.
  *  Each figure is read on its own: if an aggregation fails (for example an index is still building), that figure falls back to a plain query
@@ -384,8 +437,8 @@ async function claimStats(field: 'workerId' | 'clientId', uid: string): Promise<
   const openSum = async (status: ClaimStatus): Promise<number> => {
     try { return (await getDocs(query(q(status), limit(200)))).docs.reduce((acc, d) => acc + (Number(d.data().quotedCents) || 0), 0) } catch (e) { console.warn('open price failed', status, e); return 0 }
   }
-  const [active, waiting, done, openA, openD] = await Promise.all([countOf('accepted'), countOf('done'), confirmed(), openSum('accepted'), openSum('done')])
-  return { active, waitingConfirmation: waiting, completed: done.n, totalCents: done.total, openCents: openA + openD }
+  const [active, waiting, done, disputed, openA, openD] = await Promise.all([countOf('accepted'), countOf('done'), confirmed(), countOf('disputed'), openSum('accepted'), openSum('done')])
+  return { active, waitingConfirmation: waiting, completed: done.n, totalCents: done.total, openCents: openA + openD, accepted: active + waiting + done.n + disputed }
 }
 
 export const getWorkerStats = (uid: string) => claimStats('workerId', uid)

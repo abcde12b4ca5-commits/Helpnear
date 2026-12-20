@@ -138,6 +138,27 @@ describe('fair-use rules (scheduled)', () => {
     expect(calls.some((c) => c.url.includes('/users/c1/tokens'))).toBe(true) // and the client's
   })
 
+  it('reminds a client once, about 24 hours after confirming a job, to rate the worker', async () => {
+    const confirmed = claim('R9', 'W9', { status: s('confirmed'), workerName: s('Sam Lee'), confirmedAt: t(NOW - 24 * 3_600_000 - 5 * 60_000) })
+    const calls = fakeFirestore({ queries: { 'claims:confirmed': [confirmed] } })
+    const res = await runPolicy(env(), NOW)
+    expect(res.ratingReminders).toBe(1)
+    const ask = calls.find((c) => c.url.endsWith(':runQuery') && c.body.structuredQuery.where.compositeFilter.filters.some((f: any) => f.fieldFilter.field.fieldPath === 'confirmedAt'))!
+    expect(ask.body.structuredQuery.where.compositeFilter.filters.map((f: any) => `${f.fieldFilter.field.fieldPath}:${f.fieldFilter.op}`)).toEqual(expect.arrayContaining(['status:EQUAL', 'confirmedAt:LESS_THAN_OR_EQUAL', 'confirmedAt:GREATER_THAN_OR_EQUAL']))
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/documents/reviews/R9_W9'))).toBe(true) // it checks that no review exists yet
+    const stored = calls.find((c) => c.url.includes('notifications/c1/items?documentId=R9_c1_ratereminder'))!
+    expect(stored.body.fields.message.stringValue).toContain('How did Sam Lee do?'); expect(stored.body.fields.type.stringValue).toBe('system')
+    expect(calls.some((c) => c.url.includes('/users/c1/tokens'))).toBe(true) // and the client's phone is pushed
+  })
+
+  it('does not remind a client who already rated, or one who was reminded before', async () => {
+    const confirmed = claim('R9', 'W9', { status: s('confirmed'), workerName: s('Sam'), confirmedAt: t(NOW - 24 * 3_600_000 - 5 * 60_000) })
+    let calls = fakeFirestore({ queries: { 'claims:confirmed': [confirmed] }, docs: { 'reviews/R9_W9': { name: `${D}/reviews/R9_W9`, fields: { rating: { integerValue: '5' } } } } })
+    expect((await runPolicy(env(), NOW)).ratingReminders).toBeUndefined(); expect(calls.some((c) => c.url.includes('ratereminder'))).toBe(false)
+    calls = fakeFirestore({ queries: { 'claims:confirmed': [confirmed] }, existing: ['R9_c1_ratereminder'] })
+    expect((await runPolicy(env(), NOW)).ratingReminders).toBeUndefined(); expect(calls.some((c) => c.url.includes('/users/c1/tokens'))).toBe(false)
+  })
+
   it('does not remind or push again when the reminder already exists (overlapping runs)', async () => {
     const soon = claim('R7', 'W7', { status: s('accepted'), clientAgreed: b(true), scheduledAt: t(NOW + 2 * 3_600_000 - 10 * 60_000) })
     const calls = fakeFirestore({ queries: { 'claims:reminders': [soon] }, existing: ['R7_W7_remind', 'R7_c1_remind'] })
@@ -232,7 +253,7 @@ describe('fair-use rules (scheduled)', () => {
     expect(calls.some((c) => c.method === 'PATCH' && c.url.includes('/users/W1?'))).toBe(false)
   })
 
-  it('gives the inviter free jobs when the invited client\'s first job is confirmed (one atomic commit)', async () => {
+  it('gives the inviter free services when the invited client\'s first job is confirmed (one atomic commit)', async () => {
     const i = (n: number) => ({ integerValue: String(n) })
     const referral = { document: { name: `${D}/referrals/C2`, updateTime: '2026-11-09T00:00:00.7Z', fields: { inviterId: s('U1'), inviteeRole: s('client'), status: s('pending') } } }
     const confirmed = claim('R9', 'W9', { status: s('confirmed'), clientId: s('C2') })

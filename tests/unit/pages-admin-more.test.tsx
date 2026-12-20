@@ -65,7 +65,7 @@ afterEach(() => { unmount(); vi.restoreAllMocks() })
 describe('HowItWorks', () => {
   it('shows the five steps, both sign-up links and the disclaimer', async () => {
     await mount(<HowItWorks />)
-    expect(host!.querySelectorAll('ol > li')).toHaveLength(5); expect(text()).toContain('Pay directly'); expect(text()).toContain('never handles job payments')
+    expect(host!.querySelectorAll('ol > li')).toHaveLength(5); expect(text()).toContain('Pay directly'); expect(text()).toContain('never handles service payments')
     expect(q('a[href="/signup"]')).not.toBeNull(); expect(q('a[href="/signup?role=worker"]')).not.toBeNull(); expect(text()).toContain('self-reported and not verified')
   })
 })

@@ -61,21 +61,21 @@ export default function Plans() {
       <ErrorBox message={error} />
       {!cfg.feesEnabled && <Empty>Everything is free right now. No plan is needed.</Empty>}
       {cfg.feesEnabled && (
-        <section className={`${card} space-y-3`} aria-label="Your jobs">
+        <section className={`${card} space-y-3`} aria-label="Your services">
           <p className="text-sm">
-            Jobs used: <strong>{Math.min(used, limit)} of {limit}</strong>
+            Services used: <strong>{Math.min(used, limit)} of {limit}</strong>
             <span className="text-mu"> ({freeJobs(cfg, side)} free{boughtOf(bill, side) > 0 ? ` + ${boughtOf(bill, side)} from plans` : ''}) · {remaining(cfg, bill, side)} left</span>
           </p>
           <div className="h-2 w-full overflow-hidden rounded bg-ln" role="progressbar" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}>
             <div className="h-full bg-ink" style={{ width: `${limit > 0 ? Math.min(100, (used / limit) * 100) : 100}%` }} />
           </div>
-          <p className="text-xs text-mu">A job counts when a worker accepts a request. Cancelled jobs are given back.</p>
+          <p className="text-xs text-mu">A service counts when a worker accepts a request. Cancelled services are given back.</p>
           {paused && (
             <p className="text-sm font-semibold" role="alert">
-              {side === 'worker' ? 'You have used all your jobs: you cannot accept new requests until you buy a plan.' : 'You have used all your jobs: you cannot post new requests until you buy a plan.'}
+              {side === 'worker' ? 'You have used all your services: you cannot accept new requests until you buy a plan.' : 'You have used all your services: you cannot post new requests until you buy a plan.'}
             </p>
           )}
-          {returned && (paused ? <p className="text-sm" role="status">Thank you. We are confirming your payment; this page updates by itself.</p> : <p className="text-sm" role="status">Payment received. Your jobs were added.</p>)}
+          {returned && (paused ? <p className="text-sm" role="status">Thank you. We are confirming your payment; this page updates by itself.</p> : <p className="text-sm" role="status">Payment received. Your services were added.</p>)}
         </section>
       )}
       {cfg.feesEnabled && (
@@ -86,7 +86,7 @@ export default function Plans() {
             {plans.map((p) => (
               <li key={p.id} className={`${card} space-y-2`}>
                 <p className="font-semibold">{p.name}</p>
-                <p className="text-sm">{p.jobs} jobs · <strong>{dollars(p.priceCents)}</strong></p>
+                <p className="text-sm">{p.jobs} services · <strong>{dollars(p.priceCents)}</strong></p>
                 <button className={btn} onClick={() => buy(p.id)} disabled={busy !== null}>{busy === p.id ? 'Opening payment page...' : 'Buy'}</button>
               </li>
             ))}
@@ -99,7 +99,7 @@ export default function Plans() {
           <ul className="space-y-2">
             {invoices.map((i) => (
               <li key={i.id} className={`${card} flex items-center justify-between text-sm`}>
-                <span>{new Date(i.createdAt).toLocaleDateString()} · {i.packageName || 'Plan'} · {i.jobs} jobs</span>
+                <span>{new Date(i.createdAt).toLocaleDateString()} · {i.packageName || 'Plan'} · {i.jobs} services</span>
                 <span>{dollars(i.chargeCents)} · {i.status === 'paid' ? 'Paid' : 'Waiting for payment'}</span>
               </li>
             ))}
