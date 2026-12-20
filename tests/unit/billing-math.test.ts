@@ -6,7 +6,7 @@ import type { AppConfig } from '../../src/lib/types'
 const cfg = (over: Partial<AppConfig> = {}): AppConfig => ({ feesEnabled: true, freeJobsWorker: 3, freeJobsClient: 2, ...over } as AppConfig)
 
 describe('plan counters', () => {
-  it('counts accepted jobs and pauses exactly when the free jobs are used up', () => {
+  it('counts accepted jobs and pauses exactly when the free services are used up', () => {
     const c = cfg()
     let b = { ...EMPTY_BILLING }
     for (let i = 1; i <= 3; i++) {

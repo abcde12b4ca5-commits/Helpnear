@@ -212,11 +212,11 @@ export async function handleDodoWebhook(req: Request, env: Env, cors: Record<str
     const now = Date.now()
     const writes: unknown[] = [
       { update: { name: invoice.name, fields: { status: str('paid'), paymentId: str(paymentId), paidAt: ts(now) } }, updateMask: { fieldPaths: ['status', 'paymentId', 'paidAt'] }, currentDocument: { updateTime: invoice.updateTime } },
-      notificationWrite(env, userId, `pay_${invoiceId}`, `Payment received: ${jobs} more jobs added. Your account is active.`, now),
+      notificationWrite(env, userId, `pay_${invoiceId}`, `Payment received: ${jobs} more services added. Your account is active.`, now),
       purchaseWrite(env, userId, side, jobs, billingDoc),
     ]
     if (await commit(sa, env, writes)) {
-      await pushToUser(sa, env, userId, 'Payment received', `${jobs} more jobs added to your account.`, `${env.SITE_URL}/plans`, 2)
+      await pushToUser(sa, env, userId, 'Payment received', `${jobs} more services added to your account.`, `${env.SITE_URL}/plans`, 2)
       if (await firstTime(sa, env, `pay_${invoiceId}`)) await pushToAdmins(sa, env, 'تم شراء باقة', `${fsString(invoice.fields, 'packageName') || 'باقة'} · ${(charge / 100).toFixed(2)} دولار`, '/admin')
       return json({ credited: true }, 200, cors)
     }

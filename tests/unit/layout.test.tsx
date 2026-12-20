@@ -53,8 +53,8 @@ describe('Layout: signed-out visitor', () => {
     await mount('/'); expect(navLinks()).toEqual(expect.arrayContaining(['Services', 'How it works', 'Blog', 'Sign in', 'Hire a worker', 'Join as a worker'])); expect(text()).toContain('CONTENT'); expect(h.getAppConfig).not.toHaveBeenCalled(); expect(h.ensureAppCheck).not.toHaveBeenCalled()
   })
   it('on the home page the header is transparent with a trust line; elsewhere it is solid without it', async () => {
-    await mount('/'); expect(q('header.hn-nav')!.className).not.toContain('solid'); expect(text()).toContain('Free to use · No platform fee on jobs'); expect(q('main')!.className).toBe('w-full flex-1'); unmount()
-    await mount('/how-it-works'); expect(q('header.hn-nav')!.className).toContain('solid'); expect(text()).not.toContain('Free to use · No platform fee on jobs'); expect(q('main')!.className).toContain('max-w-4xl')
+    await mount('/'); expect(q('header.hn-nav')!.className).not.toContain('solid'); expect(text()).toContain('Free to use · No platform fee on services'); expect(q('main')!.className).toBe('w-full flex-1'); unmount()
+    await mount('/how-it-works'); expect(q('header.hn-nav')!.className).toContain('solid'); expect(text()).not.toContain('Free to use · No platform fee on services'); expect(q('main')!.className).toContain('max-w-4xl')
   })
   it('turns solid after scrolling down the home page', async () => {
     await mount('/'); Object.defineProperty(window, 'scrollY', { value: 50, configurable: true }); await act(async () => { window.dispatchEvent(new Event('scroll')) }); expect(q('header.hn-nav')!.className).toContain('solid')
@@ -81,7 +81,7 @@ describe('Layout: signed in', () => {
   it('a client sees client links, an avatar initial, and can sign out', async () => {
     signedIn(); await mount('/my-requests'); expect(navLinks()).toEqual(expect.arrayContaining(['Post a request', 'My requests'])); expect(navLinks()).not.toContain('Sign in'); expect(q('.hn-av')!.textContent).toBe('S'); await click(button('Sign out')); expect((h.auth.signOut as ReturnType<typeof vi.fn>)).toHaveBeenCalled()
   })
-  it('a worker sees worker links', async () => { signedIn({ ...client, role: 'worker' }); await mount('/feed'); expect(navLinks()).toEqual(expect.arrayContaining(['Requests', 'My jobs', 'Profile'])); expect(navLinks()).not.toContain('Post a request') })
+  it('a worker sees worker links', async () => { signedIn({ ...client, role: 'worker' }); await mount('/feed'); expect(navLinks()).toEqual(expect.arrayContaining(['Requests', 'My services', 'Profile'])); expect(navLinks()).not.toContain('Post a request') })
   it('the Admin link only shows for admins', async () => { signedIn(client, { isAdmin: true }); await mount('/feed'); expect(navLinks()).toContain('Admin'); unmount(); signedIn(); await mount('/feed'); expect(navLinks()).not.toContain('Admin') })
   it('uses the e-mail initial when the profile has no name', async () => { signedIn({ role: 'client', status: 'active' }); await mount('/feed'); expect(q('.hn-av')!.textContent).toBe('S') })
   it('shows the unread count on the app icon, the bell and the mobile menu', async () => {
@@ -118,11 +118,11 @@ describe('Layout: banners', () => {
   })
   it('an account that used all its jobs sees the banner and "Plans (renew)", but not on the plans page itself', async () => {
     signedIn({ ...client, role: 'worker' }); h.getAppConfig.mockResolvedValue({ maintenanceMode: false, feesEnabled: true, freeJobsWorker: 3, freeJobsClient: 3 }); h.getBilling.mockResolvedValue({ wCount: 3, wBought: 0, wKey: '', cCount: 0, cBought: 0, cKey: '' })
-    await mount('/feed'); await vi.waitFor(() => expect(text()).toContain('You have used all your jobs.')); expect(navLinks()).toContain('Plans (renew)'); expect(q<HTMLAnchorElement>('[role="alert"] a')!.getAttribute('href')).toBe('/plans'); unmount()
-    await mount('/plans'); await vi.waitFor(() => expect(h.getBilling).toHaveBeenCalled()); expect(text()).not.toContain('You have used all your jobs.')
+    await mount('/feed'); await vi.waitFor(() => expect(text()).toContain('You have used all your services.')); expect(navLinks()).toContain('Plans (renew)'); expect(q<HTMLAnchorElement>('[role="alert"] a')!.getAttribute('href')).toBe('/plans'); unmount()
+    await mount('/plans'); await vi.waitFor(() => expect(h.getBilling).toHaveBeenCalled()); expect(text()).not.toContain('You have used all your services.')
   })
-  it('does not show the banner while the person still has jobs left, and remembers the answer for 5 minutes', async () => {
+  it('does not show the banner while the person still has services left, and remembers the answer for 5 minutes', async () => {
     signedIn(); h.getAppConfig.mockResolvedValue({ maintenanceMode: false, feesEnabled: true, freeJobsWorker: 3, freeJobsClient: 3 }); h.getBilling.mockResolvedValue({ wCount: 0, wBought: 0, wKey: '', cCount: 1, cBought: 0, cKey: '' })
-    await mount('/feed'); await vi.waitFor(() => expect(sessionStorage.getItem('hn_paused_u1')).not.toBeNull()); expect(text()).not.toContain('You have used all your jobs.'); const reads = h.getBilling.mock.calls.length; unmount(); await mount('/feed'); await vi.waitFor(() => expect(text()).toContain('CONTENT')); expect(h.getBilling).toHaveBeenCalledTimes(reads)
+    await mount('/feed'); await vi.waitFor(() => expect(sessionStorage.getItem('hn_paused_u1')).not.toBeNull()); expect(text()).not.toContain('You have used all your services.'); const reads = h.getBilling.mock.calls.length; unmount(); await mount('/feed'); await vi.waitFor(() => expect(text()).toContain('CONTENT')); expect(h.getBilling).toHaveBeenCalledTimes(reads)
   })
 })

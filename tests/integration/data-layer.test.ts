@@ -19,7 +19,10 @@ import {
   type NewRequestInput,
 } from '../../src/lib/requests'
 import { listNotifications } from '../../src/lib/notifications'
-import type { ClaimDoc, WorkerDoc } from '../../src/lib/types'
+import { approveOffer, counterOffer, declineOffer, getClientOffers, getOfferAvailability, getWorkerOffers, proposeOffer, withdrawOffer } from '../../src/lib/offers'
+import { createReview, getMyReview } from '../../src/lib/reviews'
+import { createClientReview, getClientRating, getMyClientReview } from '../../src/lib/clientReviews'
+import type { ClaimDoc, RequestDoc, WorkerDoc } from '../../src/lib/types'
 
 let env: RulesTestEnvironment
 const dbs: Firestore[] = []
@@ -28,6 +31,7 @@ const as = (uid: string, verified = true) => { state.db = env.authenticatedConte
 const settle = () => Promise.all(dbs.map((d) => waitForPendingWrites(d)))
 const raw = async <T>(path: string) => { let d: T | undefined; await env.withSecurityRulesDisabled(async (c) => { d = (await getDoc(doc(c.firestore(), path))).data() as T }); return d }
 
+const PHOTO = 'data:image/jpeg;base64,AAAA'
 // Houston, TX
 const LAT = 29.7604, LNG = -95.3698
 const CELL = encodeGeohash(LAT, LNG)
@@ -39,10 +43,10 @@ const worker = (cats: string[], over: Partial<WorkerDoc> = {}) => ({
 const workerDoc = (cats: string[], over: Partial<WorkerDoc> = {}) => worker(cats, over) as unknown as WorkerDoc
 
 const input = (over: Partial<NewRequestInput> = {}, workersNeeded = 2): NewRequestInput => ({
-  clientId: 'client1', zip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, cell: CELL, area: '', urgency: 'asap', budgetRange: '$100-$200',
+  clientId: 'client1', zip: '77002', city: 'Houston', state: 'TX', lat: LAT, lng: LNG, cell: CELL, area: '', urgency: 'asap',
   scheduledAt: new Date(Date.now() + 48 * 3600_000),
   location: { addressDetails: '12 Oak Street, apartment 4', landmark: 'Blue gate next to the pharmacy', pinLat: LAT, pinLng: LNG },
-  positions: [{ categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded, title: 'Deep clean', description: 'Two bedroom apartment deep clean: kitchen, bathroom and all the floors', images: [] }],
+  positions: [{ categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded, title: 'Deep clean', description: 'Two bedroom apartment deep clean: kitchen, bathroom and all the floors', images: [PHOTO], offerCents: 12000 }],
   ...over,
 })
 
@@ -85,8 +89,8 @@ describe('posting a request (createRequests)', () => {
   it('posts several positions as one group, ids groupId-0..n', async () => {
     as('client1')
     const ids = await createRequests(input({ positions: [
-      { categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded: 1, title: 'Clean kitchen', description: 'Kitchen deep clean please, including the oven and the fridge', images: [] },
-      { categoryId: 'painting', categoryName: 'Painting', workersNeeded: 2, title: 'Paint bedroom', description: 'Paint two bedroom walls, white, with a ladder and two coats', images: [] },
+      { categoryId: 'cleaning', categoryName: 'Cleaning', workersNeeded: 1, title: 'Clean kitchen', description: 'Kitchen deep clean please, including the oven and the fridge', images: [PHOTO], offerCents: 9000 },
+      { categoryId: 'painting', categoryName: 'Painting', workersNeeded: 2, title: 'Paint bedroom', description: 'Paint two bedroom walls, white, with a ladder and two coats', images: [PHOTO], offerCents: 20000 },
     ] }))
     expect(ids).toHaveLength(2)
     expect(ids.map((i) => i.split('-')[1])).toEqual(['0', '1'])
@@ -188,7 +192,7 @@ describe('full job lifecycle (accept, agree, done, confirm)', () => {
     as('client1'); await confirmDone(await claimOf(id, 'w1'))
     expect(await claimOf(id, 'w1')).toMatchObject({ status: 'confirmed', finalCents: 14500 })
 
-    as('w1'); expect(await getWorkerStats('w1')).toMatchObject({ completed: 1, totalCents: 14500, active: 0, waitingConfirmation: 0 })
+    as('w1'); expect(await getWorkerStats('w1')).toMatchObject({ completed: 1, totalCents: 14500, active: 0, waitingConfirmation: 0, accepted: 1 })
     as('client1'); expect(await getClientStats('client1')).toMatchObject({ completed: 1, totalCents: 14500, requests: 1 })
 
     await settle()
@@ -338,5 +342,162 @@ describe('privacy between users', () => {
 
   it('a worker cannot see another worker\'s dashboard numbers', async () => {
     as('w2'); await expect(getWorkerClaims('w1', null, null)).rejects.toThrow()
+  })
+})
+
+// ---------------------------------------------------------------- posted price, negotiation, grace window, ratings (docs/offers-and-ratings.md)
+const acceptPosted = (w: string, requestId: string, note = '') => { as(w); return acceptRequest({ requestId, workerId: w, workerName: w, note, via: 'posted' }) }
+const requestOf = async (id: string) => ({ ...(await raw<RequestDoc>(`requests/${id}`))!, id })
+
+describe('accepting at the posted price', () => {
+  it('makes the deal at once: price agreed, address shared, the client told', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1))
+    await acceptPosted('w1', id, 'Gate code needed')
+    expect(await raw(`requests/${id}`)).toMatchObject({ status: 'filled', claimsCount: 1 })
+    const c = await claimOf(id, 'w1')
+    expect(c).toMatchObject({ status: 'accepted', clientAgreed: true, quotedCents: 12000, note: 'Gate code needed' }); expect(c.agreedAt).toBeDefined()
+    as('w1'); expect(await getLocation(id)).toMatchObject({ addressDetails: '12 Oak Street, apartment 4' })
+    await settle(); as('client1'); expect((await listNotifications('client1')).some((n) => n.type === 'claim' && /price is agreed/.test(n.message))).toBe(true)
+  })
+
+  it('takes exactly the number of workers the client asked for: the next worker is told someone else took it', async () => {
+    as('client1'); const [one] = await createRequests(input({}, 1))
+    await acceptPosted('w1', one)
+    await expect(acceptPosted('w2', one)).rejects.toThrow(/already took|no longer open/)
+    await seed(); as('client1'); const [two] = await createRequests(input({}, 2))
+    await acceptPosted('w1', two); await acceptPosted('w2', two)
+    await expect(acceptPosted('w3', two)).rejects.toThrow(/already took|no longer open/)
+  })
+
+  it('a worker cannot accept the same request twice', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 2))
+    await acceptPosted('w1', id); await expect(acceptPosted('w1', id)).rejects.toThrow(/already responded/)
+  })
+})
+
+describe('price negotiation', () => {
+  it('does not take a slot; when the client agrees to the price the deal is made at once, at that price', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 15000, note: 'Parts extra' })
+    expect(await raw(`requests/${id}`)).toMatchObject({ status: 'open', claimsCount: 0 })
+    expect(await getWorkerOffers('w1')).toHaveLength(1)
+    await expect(acceptRequest({ requestId: id, workerId: 'w1', workerName: 'w1', note: '', via: 'offer' })).rejects.toThrow(/not agreed/) // the worker cannot take it before the client agrees
+    as('client1'); const [o] = await getClientOffers('client1')
+    expect(o).toMatchObject({ workerId: 'w1', priceCents: 15000, lastBy: 'worker', clientOk: false, round: 1 })
+    expect(await approveOffer(o)).toBe('deal')
+    expect(await claimOf(id, 'w1')).toMatchObject({ clientAgreed: true, quotedCents: 15000, note: 'Parts extra', status: 'accepted' }); expect((await claimOf(id, 'w1')).agreedAt).toBeDefined()
+    expect(await raw(`offers/${id}_w1`)).toMatchObject({ status: 'agreed' }); expect(await raw(`requests/${id}`)).toMatchObject({ status: 'filled', claimsCount: 1 })
+    as('w1'); expect(await getWorkerOffers('w1')).toHaveLength(0); expect(await getLocation(id)).toMatchObject({ addressDetails: '12 Oak Street, apartment 4' }) // the address is shared
+    await settle(); expect((await listNotifications('w1')).some((n) => n.type === 'offer_reply' && /service is yours/.test(n.message))).toBe(true)
+  })
+
+  it('a price from the client: the worker accepts it and the deal is at the client\'s price', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 16000, note: '' })
+    as('client1'); const [o] = await getClientOffers('client1'); await counterOffer(o, 'client', 13000, 'Best I can do')
+    expect(await raw(`offers/${id}_w1`)).toMatchObject({ priceCents: 13000, lastBy: 'client', clientOk: true, round: 2 })
+    as('w1'); await acceptRequest({ requestId: id, workerId: 'w1', workerName: 'w1', note: '', via: 'offer' })
+    expect(await claimOf(id, 'w1')).toMatchObject({ quotedCents: 13000, clientAgreed: true, note: 'Best I can do' })
+  })
+
+  it('at most three prices go back and forth', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 16000, note: '' })
+    as('client1'); await counterOffer((await getClientOffers('client1'))[0], 'client', 14000, '')
+    as('w1'); await counterOffer((await getWorkerOffers('w1'))[0], 'worker', 15000, '')
+    as('client1'); const [last] = await getClientOffers('client1'); expect(last.round).toBe(3)
+    await expect(counterOffer(last, 'client', 14500, '')).rejects.toThrow(/No more price changes/)
+  })
+
+  it('one negotiation per worker per request, and not for a worker who already accepted', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 2)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 15000, note: '' })
+    await expect(proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 16000, note: '' })).rejects.toThrow(/already sent a price/)
+    await acceptPosted('w2', id)
+    as('w2'); await expect(proposeOffer({ request: await requestOf(id), workerId: 'w2', workerName: 'w2', priceCents: 15000, note: '' })).rejects.toThrow()
+  })
+
+  it('while one worker negotiates another can take the service at the posted price; then nothing more can be done on the request', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 15000, note: '' })
+    await acceptPosted('w2', id)
+    as('client1'); const [o] = await getClientOffers('client1')
+    await expect(approveOffer(o)).rejects.toThrow(/already has all the workers/) // the client cannot book a second worker for a one-worker request
+    await expect(counterOffer(o, 'client', 13000, '')).rejects.toThrow() // and cannot negotiate on a request that is taken
+    as('w1'); expect(await getOfferAvailability(await getWorkerOffers('w1'))).toEqual({ [id]: false }) // the worker sees that it was taken
+    await expect(acceptRequest({ requestId: id, workerId: 'w1', workerName: 'w1', note: '', via: 'posted' })).rejects.toThrow(/already took|no longer open/)
+    expect(await raw(`requests/${id}`)).toMatchObject({ status: 'filled', claimsCount: 1 }); expect((await claimOf(id, 'w1'))).toBeUndefined()
+    await withdrawOffer((await getWorkerOffers('w1'))[0]); expect(await getWorkerOffers('w1')).toHaveLength(0) // and can clear it away
+  })
+
+  it('the client can decline and the worker can withdraw; both end the negotiation', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 2)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 15000, note: '' })
+    as('w2'); await proposeOffer({ request: r, workerId: 'w2', workerName: 'w2', priceCents: 16000, note: '' })
+    as('client1'); await declineOffer((await getClientOffers('client1')).find((o) => o.workerId === 'w1')!)
+    as('w2'); await withdrawOffer((await getWorkerOffers('w2'))[0])
+    expect(await raw(`offers/${id}_w1`)).toMatchObject({ status: 'declined' }); expect(await raw(`offers/${id}_w2`)).toMatchObject({ status: 'withdrawn' })
+    as('client1'); expect(await getClientOffers('client1')).toHaveLength(0)
+  })
+
+  it('nobody else can read or change a negotiation', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); const r = await requestOf(id)
+    as('w1'); await proposeOffer({ request: r, workerId: 'w1', workerName: 'w1', priceCents: 15000, note: '' })
+    as('w2'); await expect(getWorkerOffers('w1')).rejects.toThrow()
+    as('client2'); await expect(getClientOffers('client1')).rejects.toThrow()
+  })
+})
+
+describe('cancelling after a deal made at the posted price (grace window)', () => {
+  it('the client cancels inside the window: no late-cancel flag', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); await acceptPosted('w1', id)
+    as('client1'); const [c] = await getRequestClaims(id); await cancelClaim(c, 'client', 'Changed my mind')
+    expect(await claimOf(id, 'w1')).toMatchObject({ status: 'cancelled', cancelledBy: 'client', cancelWasLate: false }); expect(await raw(`requests/${id}`)).toMatchObject({ status: 'open', claimsCount: 0 })
+  })
+
+  it('the worker cancelling is always late: they promised the job', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); await acceptPosted('w1', id)
+    as('w1'); await cancelClaim(await claimOf(id, 'w1'), 'worker', 'Cannot make it')
+    expect(await claimOf(id, 'w1')).toMatchObject({ status: 'cancelled', cancelledBy: 'worker', cancelWasLate: true })
+  })
+
+  it('with the window set to 0 minutes (Admin > Settings) the client\'s cancel is late too', async () => {
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'config/app'), { signupOpen: true, maxWorkersPerRequest: 5, requestExpiryHours: 72, disputeAfterReopens: 2, clientCancelGraceMinutes: 0 }) }); clearCache()
+    as('client1'); const [id] = await createRequests(input({}, 1)); await acceptPosted('w1', id)
+    as('client1'); const [c] = await getRequestClaims(id); await cancelClaim(c, 'client', 'Changed my mind')
+    expect(await claimOf(id, 'w1')).toMatchObject({ cancelWasLate: true })
+  })
+
+  it('a deal agreed the old way (the client pressed agree) has no window: the cancel is late', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); await accept('w1', id, 12000)
+    as('client1'); await agreeClaim((await getRequestClaims(id))[0]); await cancelClaim((await getRequestClaims(id))[0], 'client', 'Changed my mind')
+    expect(await claimOf(id, 'w1')).toMatchObject({ cancelWasLate: true })
+  })
+})
+
+describe('ratings', () => {
+  async function confirmedJob() {
+    as('client1'); const [id] = await createRequests(input({}, 1)); await acceptPosted('w1', id)
+    as('w1'); await markDone(await claimOf(id, 'w1'), 12000); as('client1'); await confirmDone(await claimOf(id, 'w1')); return id
+  }
+
+  it('the client rates punctuality and quality; the overall stars are their rounded average; one review per job', async () => {
+    const id = await confirmedJob(); as('client1')
+    await createReview({ requestId: id, workerId: 'w1', clientId: 'client1', punctuality: 5, quality: 4, text: 'Great' })
+    expect(await raw(`reviews/${id}_w1`)).toMatchObject({ punctuality: 5, quality: 4, rating: 5, text: 'Great' }); expect(await getMyReview(id, 'w1')).not.toBeNull()
+    await expect(createReview({ requestId: id, workerId: 'w1', clientId: 'client1', punctuality: 1, quality: 1, text: '' })).rejects.toThrow()
+  })
+
+  it('the worker rates how clear the client\'s request was; one per job; shows in the client\'s rating', async () => {
+    const id = await confirmedJob(); as('w1')
+    await createClientReview({ requestId: id, workerId: 'w1', clientId: 'client1', clarity: 4, text: 'Clear photos' })
+    expect(await getMyClientReview(id, 'w1')).toMatchObject({ clarity: 4 }); expect(await getClientRating('client1')).toEqual({ average: 4, count: 1 })
+    await expect(createClientReview({ requestId: id, workerId: 'w1', clientId: 'client1', clarity: 1, text: '' })).rejects.toThrow()
+  })
+
+  it('a worker cannot rate the client before the job is confirmed, or for a job they did not do', async () => {
+    as('client1'); const [id] = await createRequests(input({}, 1)); await acceptPosted('w1', id)
+    as('w1'); await expect(createClientReview({ requestId: id, workerId: 'w1', clientId: 'client1', clarity: 5, text: '' })).rejects.toThrow()
+    as('w2'); await expect(createClientReview({ requestId: id, workerId: 'w2', clientId: 'client1', clarity: 5, text: '' })).rejects.toThrow()
   })
 })

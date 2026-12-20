@@ -8,7 +8,7 @@ import type { Stats } from '../lib/requests'
 import type { AppConfig } from '../lib/types'
 import { btn, card } from './ui'
 
-/** Jobs counter for a worker or a client: jobs counted, jobs left before the pause, prices and earnings.
+/** Services counter for a worker or a client: jobs counted, services left before the pause, prices and earnings.
  *  The plans part shows only while the admin has plans switched on (Admin > Settings > "الباقات مفعّلة"). */
 export default function UsageMeter({ side, stats }: { side: Side; stats: Stats | null }) {
   const { user } = useAuth()
@@ -36,15 +36,15 @@ export default function UsageMeter({ side, stats }: { side: Side; stats: Stats |
   const near = plansOn && !paused && left <= 2
   const w = side === 'worker'
   const rows: [string, string | number][] = [
-    [w ? 'Jobs you accepted' : 'Jobs accepted for you', ready ? used : dots],
-    [w ? 'Finished and confirmed' : 'Services completed', stats?.completed ?? dots],
-    [w ? 'Price of jobs in progress' : 'Agreed price of open jobs', stats ? formatCents(stats.openCents) : dots],
+    [w ? 'Services you accepted' : 'Services accepted for you', stats?.accepted ?? dots],
+    [w ? 'Services completed' : 'Services completed', stats?.completed ?? dots],
+    [w ? 'Price of services in progress' : 'Agreed price of open services', stats ? formatCents(stats.openCents) : dots],
     [w ? 'Total earned' : 'Total confirmed', stats ? formatCents(stats.totalCents) : dots],
   ]
 
   return (
-    <section className={`${card} space-y-3`} aria-label="Jobs counter">
-      <h2 className="text-lg">{w ? 'My jobs counter' : 'My requests counter'}</h2>
+    <section className={`${card} space-y-3`} aria-label="Services counter">
+      <h2 className="text-lg">{w ? 'My services counter' : 'My requests counter'}</h2>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {rows.map(([label, v]) => (
           <div key={label}>
@@ -56,14 +56,14 @@ export default function UsageMeter({ side, stats }: { side: Side; stats: Stats |
       {plansOn && (
         <div className="space-y-2">
           <p className="text-sm">
-            Jobs used: <strong>{Math.min(used, limit)} of {limit}</strong>
+            Services used: <strong>{Math.min(used, limit)} of {limit}</strong>
             <span className="text-mu"> ({freeJobs(cfg, side)} free{boughtOf(bill, side) > 0 ? ` + ${boughtOf(bill, side)} from plans` : ''}) · {left} left</span>
           </p>
-          <div className="h-2 w-full overflow-hidden rounded bg-ln" role="progressbar" aria-label="Jobs used" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}>
+          <div className="h-2 w-full overflow-hidden rounded bg-ln" role="progressbar" aria-label="Services used" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}>
             <div className={`h-full bg-ink hn-w-${Math.round(pct / 5) * 5}`} />
           </div>
-          {paused && <p className="text-sm" role="alert">{w ? 'You have used all your jobs. You cannot accept new requests until you buy a plan.' : 'You have used all your jobs. You cannot post new requests until you buy a plan.'}</p>}
-          {near && <p className="text-sm text-mu">{left === 1 ? 'You have 1 job left.' : `You have ${left} jobs left.`} Buy a plan to keep going without a pause.</p>}
+          {paused && <p className="text-sm" role="alert">{w ? 'You have used all your services. You cannot accept new requests until you buy a plan.' : 'You have used all your services. You cannot post new requests until you buy a plan.'}</p>}
+          {near && <p className="text-sm text-mu">{left === 1 ? 'You have 1 service left.' : `You have ${left} services left.`} Buy a plan to keep going without a pause.</p>}
           {(paused || near) && <Link to="/plans" className={btn}>Buy a plan</Link>}
         </div>
       )}

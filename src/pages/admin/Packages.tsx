@@ -10,7 +10,7 @@ import { Spinner, ErrorBox, btn, btnGhost, card } from '../../components/ui'
 const input = 'w-full rounded-md border border-bd bg-sf px-2 py-1.5 text-sm'
 const empty = { id: '', name: '', role: 'worker' as 'worker' | 'client', jobs: '10', price: '5', sort: '0', active: true }
 
-/** Admin: the plans people can buy once their free jobs are used (packages/{id}). The price shown here is the price charged: the edge worker reads it from here. */
+/** Admin: the plans people can buy once their free services are used (packages/{id}). The price shown here is the price charged: the edge worker reads it from here. */
 export default function Packages() {
   const { user } = useAuth()
   const [rows, setRows] = useState<PackageRow[] | null>(null)

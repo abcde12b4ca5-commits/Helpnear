@@ -10,3 +10,6 @@ export function dollarsToCents(input: string): number | null {
 
 export const formatCents = (cents: number | undefined | null): string =>
   cents == null ? '-' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)
+
+/** Short price for lists and the budget label of a request: $120 or $120.50. */
+export const priceLabel = (cents: number): string => (cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`)

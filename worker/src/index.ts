@@ -77,10 +77,15 @@ async function handleAppCheck(req: Request, env: Env, cors: Record<string, strin
   return json(await mintAppCheckToken(env, parseServiceAccount(env)), 200, cors)
 }
 
-type PushEvent = 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
+type PushEvent = 'offer_from_worker' | 'offer_counter' | 'offer_agreed' | 'offer_declined' | 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
 /** caller: who may trigger it. status: the claim status that must really be stored ('' = no check). */
 const EVENTS: Record<PushEvent, { caller: 'worker' | 'client'; status: string; title: string }> = {
   accepted: { caller: 'worker', status: '', title: 'A worker accepted your request' },
+  // price negotiation: there is no claim yet, so these are checked against the offer document instead (status '' = any state, so a decline can still be pushed)
+  offer_from_worker: { caller: 'worker', status: '', title: 'A worker suggested a different price' },
+  offer_counter: { caller: 'client', status: '', title: 'The client suggested a price' },
+  offer_agreed: { caller: 'client', status: '', title: 'The client agreed to your price' },
+  offer_declined: { caller: 'client', status: '', title: 'The client declined your price' },
   quote_updated: { caller: 'worker', status: 'accepted', title: 'A worker updated the price or scope. Please review it.' },
   done: { caller: 'worker', status: 'done', title: 'A worker marked your service as done. Please confirm.' },
   cancelled_by_worker: { caller: 'worker', status: 'cancelled', title: 'A worker cancelled' },
@@ -88,8 +93,8 @@ const EVENTS: Record<PushEvent, { caller: 'worker' | 'client'; status: string; t
   confirmed: { caller: 'client', status: 'confirmed', title: 'The client confirmed your service' },
   reopened: { caller: 'client', status: '', title: 'The client says the work is not finished' },
   reviewed: { caller: 'client', status: 'confirmed', title: 'You got a new review' },
-  disputed_by_worker: { caller: 'worker', status: 'disputed', title: 'A worker asked an admin to review this job' },
-  disputed_by_client: { caller: 'client', status: 'disputed', title: 'The client asked an admin to review this job' },
+  disputed_by_worker: { caller: 'worker', status: 'disputed', title: 'A worker asked an admin to review this service' },
+  disputed_by_client: { caller: 'client', status: 'disputed', title: 'The client asked an admin to review this service' },
   cancelled_by_client: { caller: 'client', status: 'cancelled', title: 'The client cancelled' },
 }
 const USER_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -119,9 +124,10 @@ async function handlePush(req: Request, env: Env, cors: Record<string, string>):
 
   const sa = parseServiceAccount(env)
   const base = docsUrl(env.FIREBASE_PROJECT_ID)
-  // The claim must really exist (checked with the service account, not trusted from the client).
-  const claim = await fsFetch(sa, `${base}/requests/${requestId}/claims/${workerId}`)
-  if (claim.status === 404) return json({ error: 'no claim' }, 403, cors)
+  // The claim must really exist (checked with the service account, not trusted from the client). A price negotiation has no claim yet: its own document proves it.
+  const isOffer = event.startsWith('offer_')
+  const claim = await fsFetch(sa, isOffer ? `${base}/offers/${requestId}_${workerId}` : `${base}/requests/${requestId}/claims/${workerId}`)
+  if (claim.status === 404) return json({ error: isOffer ? 'no offer' : 'no claim' }, 403, cors)
   if (!claim.ok) return json({ error: 'upstream error' }, 502, cors)
   if (spec.status) {
     const status = fsString(((await claim.json()) as { fields?: FsFields }).fields, 'status')

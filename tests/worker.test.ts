@@ -166,7 +166,7 @@ describe('POST /push (client-side events) and /push-new', () => {
   beforeEach(() => { stored.length = 0 })
   const authed = async (claims: Record<string, unknown> = {}) => ({ authorization: `Bearer ${await idToken(claims)}` })
   const doc = (path: string, fields: Record<string, unknown>) => ({ name: `projects/proj/databases/(default)/documents/${path}`, fields })
-  const mock = (opts: { claimStatus?: string; owner?: string; log?: number; reqFields?: Record<string, unknown>; workerRows?: unknown[]; claimOnly?: string } = {}) => {
+  const mock = (opts: { offer?: boolean; offerStatus?: string; claimStatus?: string; owner?: string; log?: number; reqFields?: Record<string, unknown>; workerRows?: unknown[]; claimOnly?: string } = {}) => {
     const sent: { token: string; title: string }[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') return new Response('{}')
@@ -174,6 +174,7 @@ describe('POST /push (client-side events) and /push-new', () => {
       if (url.includes('securetoken@system')) return Response.json({ keys: [publicJwk] })
       if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'at', expires_in: 3600 })
       if (url.includes(`/requests/${REQ}/claims/worker9`)) return Response.json({ fields: { status: { stringValue: opts.claimStatus ?? 'confirmed' } } })
+      if (url.includes(`/offers/${REQ}_`)) return opts.offer === false ? new Response('{}', { status: 404 }) : Response.json({ fields: { status: { stringValue: opts.offerStatus ?? 'open' } } })
       if (url.includes('/pushLog?')) return new Response('{}', { status: opts.log ?? 200 })
       if (url.endsWith(`/requests/${REQ}`)) return Response.json({ fields: { clientId: { stringValue: opts.owner ?? 'user1' }, title: { stringValue: 'Clean my house' }, categoryName: { stringValue: 'Cleaning' }, status: { stringValue: 'open' }, matchKey: { stringValue: 'cleaning|9vk1' }, ...opts.reqFields } })
       if (url.endsWith(':runQuery')) {
@@ -218,6 +219,31 @@ describe('POST /push (client-side events) and /push-new', () => {
     mock()
     expect((await worker.fetch(post('/push', { requestId: REQ, event: 'hack' }, await authed()), env())).status).toBe(400)
     expect((await worker.fetch(post('/push', { requestId: REQ, event: 'agreed' }, await authed()), env())).status).toBe(400)
+  })
+
+  describe('price negotiation events (there is no claim yet: the offer document proves it)', () => {
+    it('pushes the worker when the client counters, agrees or declines, even after the offer was closed', async () => {
+      for (const [event, title, offerStatus] of [['offer_counter', 'The client suggested a price', 'open'], ['offer_agreed', 'The client agreed to your price', 'open'], ['offer_declined', 'The client declined your price', 'declined']] as const) {
+        const sent = mock({ offerStatus }); const res = await worker.fetch(post('/push', { requestId: REQ, event, workerId: 'worker9' }, await authed()), env())
+        expect(res.status).toBe(200); expect(sent).toEqual([{ token: 'tok-worker9', title }])
+      }
+    })
+    it('pushes the client when a worker sends or changes a price (the caller is the worker)', async () => {
+      const sent = mock({ owner: 'owner1' }); const res = await worker.fetch(post('/push', { requestId: REQ, event: 'offer_from_worker' }, await authed()), env())
+      expect(res.status).toBe(200); expect(sent).toEqual([{ token: 'tok-owner1', title: 'A worker suggested a different price' }])
+    })
+    it('refuses when there is no such offer, or when a client event comes from someone who does not own the request', async () => {
+      mock({ offer: false }); expect((await worker.fetch(post('/push', { requestId: REQ, event: 'offer_counter', workerId: 'worker9' }, await authed()), env())).status).toBe(403)
+      mock({ offer: false, owner: 'owner1' }); expect((await worker.fetch(post('/push', { requestId: REQ, event: 'offer_from_worker' }, await authed()), env())).status).toBe(403)
+      mock({ owner: 'someoneelse' }); expect((await worker.fetch(post('/push', { requestId: REQ, event: 'offer_agreed', workerId: 'worker9' }, await authed()), env())).status).toBe(403)
+    })
+    it('needs a worker id for the client\'s events', async () => {
+      mock(); expect((await worker.fetch(post('/push', { requestId: REQ, event: 'offer_counter' }, await authed()), env())).status).toBe(400)
+    })
+    it('sends each kind of event once per hour', async () => {
+      const sent = mock({ log: 409 }); const res = await worker.fetch(post('/push', { requestId: REQ, event: 'offer_counter', workerId: 'worker9' }, await authed()), env())
+      expect(await res.json()).toEqual({ sent: 0, reason: 'already sent' }); expect(sent).toEqual([])
+    })
   })
 
   it('/push-new pushes only listed workers matching the request, never the owner', async () => {
@@ -356,7 +382,7 @@ describe('POST /push (client-side events) and /push-new', () => {
     expect((await worker.fetch(post('/push', { requestId: REQ, event: 'disputed_by_client', workerId: 'worker9' }, await authed()), env())).status).toBe(409) // not disputed
     sent = mock({ claimStatus: 'disputed' })
     expect((await worker.fetch(post('/push', { requestId: REQ, event: 'disputed_by_client', workerId: 'worker9' }, await authed()), env())).status).toBe(200)
-    expect(sent[0].title).toBe('The client asked an admin to review this job')
+    expect(sent[0].title).toBe('The client asked an admin to review this service')
   })
   it('/push-new requires a verified token', async () => {
     mock()

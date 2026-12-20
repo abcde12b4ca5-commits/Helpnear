@@ -10,15 +10,15 @@ import steps from '../config/home-steps.json'
 import homeCities from '../config/home-cities.json'
 const MARQUEE = TRADES.map(([, n]) => n)
 const SIDES = [
-  { k: 'For workers', title: 'Want more work?', cls: 'w', points: ['Choose your trades, then your area: around your location, or the cities you pick.', 'See new requests near you and send your price.', 'No platform fee on jobs, and every review builds your name.'] },
-  { k: 'For clients', title: 'Need a hand?', cls: 'c', points: ['Post the job in a minute and pick your city.', 'Workers who cover your area send you a price.', 'Pick one, pay them directly, and leave a review.'] },
+  { k: 'For workers', title: 'Want more work?', cls: 'w', points: ['Choose your trades, then your area: around your location, or the cities you pick.', 'See new requests near you and send your price.', 'No platform fee on services, and every review builds your name.'] },
+  { k: 'For clients', title: 'Need a hand?', cls: 'c', points: ['Post the request in a minute and pick your city.', 'Workers who cover your area send you a price.', 'Pick one, pay them directly, and leave a review.'] },
 ]
 const FEATURES: [string, string][] = [
   ['Free home service requests', 'Free to use for clients and workers.'],
   ['Quotes from local workers', 'Workers who cover your city send you a price.'],
-  ['No platform fee', '$0 platform fee on jobs. Pay the worker directly.'],
-  ['Find home service jobs near you', 'Pick your trades and areas, then send your price.'],
-  ['Reviews after every job', 'Clients and workers both leave a review.'],
+  ['No platform fee', '$0 platform fee on services. Pay the worker directly.'],
+  ['Find home services near you', 'Pick your trades and areas, then send your price.'],
+  ['Reviews after every service', 'Clients and workers both leave a review.'],
   ['Available in all 50 states', 'Handyman, cleaning, painting, lawn care and more.'],
 ]
 const STEPS: { n: string; title: string; text: string }[] = steps // src/config/home-steps.json: the same text is written into the page's HTML at build time (scripts/home-static.mjs)
@@ -26,7 +26,7 @@ const NUMBERS: { n: number; suffix?: string; prefix?: string; label: string }[] 
   { n: 50, label: 'states covered' },
   { n: TRADES.length, label: 'trades open' },
   { n: 5, label: 'workers per request, max' },
-  { n: 0, prefix: '$', label: 'platform fee on jobs' },
+  { n: 0, prefix: '$', label: 'platform fee on services' },
 ]
 
 export default function Home() {
@@ -94,10 +94,10 @@ export default function Home() {
           <div>
             <span className="hn-chip">Now open across the U.S.</span>
             <h1 className="hn-h1">Find work. Find help. <u>Next door.</u></h1>
-            <p className="hn-lead">Clients post a job in a minute. Workers who cover that city see it and send a price. Free to use, and you deal with each other directly.</p>
+            <p className="hn-lead">Clients post a request in a minute. Workers who cover that city see it and send a price. Free to use, and you deal with each other directly.</p>
             <div className="hn-cta">
               <Link className="hn-btn hn-btn-lg hn-y" to={workBtn.to}>{workBtn.label}</Link>
-              <Link className="hn-btn-ghost hn-btn-lg" to={hireBtn.to}>{isClient ? hireBtn.label : 'Need a worker? Post a job →'}</Link>
+              <Link className="hn-btn-ghost hn-btn-lg" to={hireBtn.to}>{isClient ? hireBtn.label : 'Need a worker? Post a request →'}</Link>
             </div>
           </div>
           <div className="hn-px" aria-label="Local workers at work">
@@ -143,7 +143,7 @@ export default function Home() {
       <section id="services" className="hn-sec" style={{ paddingTop: '1rem' }}>
         <div className="hn-w">
           <p className="hn-k hn-rv">Trades</p>
-          <h2 className="hn-h2 hn-rv">Pick a job. We’ll bring the workers.</h2>
+          <h2 className="hn-h2 hn-rv">Pick a service. We’ll bring the workers.</h2>
           <ul className="hn-tg hn-rv">
             {TRADES.map(([id, name], i) => (
               <li key={id}><a href={`/services/${id}/`}><span>{String(i + 1).padStart(2, '0')}</span>{name}</a></li>
@@ -175,7 +175,7 @@ export default function Home() {
           <ul className="hn-tg hn-rv">
             {homeCities.map((c) => <li key={c.slug}><a href={`/locations/${c.slug}/`}><span>{c.state}</span>{c.name}</a></li>)}
           </ul>
-          <p className="hn-rv hn-fine">Not on the list? Post your job anyway: workers who cover your ZIP code can see it. <a className="hn-bt" href="/locations/">See all cities →</a></p>
+          <p className="hn-rv hn-fine">Not on the list? Post your request anyway: workers who cover your ZIP code can see it. <a className="hn-bt" href="/locations/">See all cities →</a></p>
         </div>
       </section>
 

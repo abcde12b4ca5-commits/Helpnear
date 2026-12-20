@@ -144,11 +144,11 @@ describe('invite card and link', () => {
     await mount(<><InviteCard /><InviteLink /></>); expect(text()).toBe('')
     h.referral = { referralEnabled: false, referralFreeJobs: 2 }; act(() => root!.unmount()); host!.remove(); await mount(<><InviteCard /><InviteLink /></>); expect(text()).toBe('')
   })
-  it('shows the reward, with the singular for one job, and links to /invite', async () => {
+  it('shows the reward, with the singular for one service, and links to /invite', async () => {
     h.referral = { referralEnabled: true, referralFreeJobs: 1 }
-    await mount(<InviteCard />); expect(text()).toContain('get 1 free job.'); expect(q('a')!.getAttribute('href')).toBe('/invite')
+    await mount(<InviteCard />); expect(text()).toContain('get 1 free service.'); expect(q('a')!.getAttribute('href')).toBe('/invite')
     act(() => root!.unmount()); host!.remove(); h.referral = { referralEnabled: true, referralFreeJobs: 3 }
-    await mount(<InviteCard />); expect(text()).toContain('get 3 free jobs.')
+    await mount(<InviteCard />); expect(text()).toContain('get 3 free services.')
   })
   it('InviteLink in the footer has a separator; in a menu it is a plain link with the given class', async () => {
     h.referral = { referralEnabled: true, referralFreeJobs: 1 }
@@ -168,7 +168,7 @@ describe('claim forms and notices', () => {
     await type(q('input'), '  changed my mind  '); await click(button('Confirm cancel'))
     expect(onCancel).toHaveBeenCalledWith('changed my mind'); expect(button('Cancelling...')).not.toBeNull()
     await act(async () => { finish() }); expect(button('Confirm cancel')).not.toBeNull()
-    await click(button('Keep job')); expect(onClose).toHaveBeenCalled()
+    await click(button('Keep service')); expect(onClose).toHaveBeenCalled()
   })
   it('CancelForm asks the browser to require a reason of 3 to 200 characters', async () => {
     await mount(<CancelForm onCancel={vi.fn()} onClose={() => undefined} />)
@@ -223,21 +223,27 @@ describe('ReportButton', () => {
 
 describe('RateWorker', () => {
   const props = { requestId: 'r1', workerId: 'w1', clientId: 'c1', workerName: 'Sam' }
-  it('shows the rating already given, as stars', async () => {
-    h.getMyReview.mockResolvedValue({ rating: 4 }); await mount(<RateWorker {...props} />)
-    expect(text()).toContain('You rated Sam: ★★★★☆. Thank you!')
+  it('shows the rating already given, as stars for both questions', async () => {
+    h.getMyReview.mockResolvedValue({ rating: 4, punctuality: 5, quality: 3 }); await mount(<RateWorker {...props} />)
+    expect(text()).toContain('You rated Sam: on time ★★★★★, quality ★★★☆☆. Thank you!')
   })
-  it('asks for stars first, then saves a trimmed review and shows the thank-you', async () => {
+  it('an older review (only overall stars) shows the same stars for both', async () => {
+    h.getMyReview.mockResolvedValue({ rating: 4 }); await mount(<RateWorker {...props} />)
+    expect(text()).toContain('on time ★★★★☆, quality ★★★★☆')
+  })
+  it('asks for both star rows first, then saves a trimmed review and shows the thank-you', async () => {
     h.getMyReview.mockResolvedValue(null); h.createReview.mockResolvedValue(undefined)
     await mount(<RateWorker {...props} />)
-    await click(button('Send rating')); expect(text()).toContain('Tap the stars'); expect(h.createReview).not.toHaveBeenCalled()
-    await click(q('[aria-label="5 stars"]')); await type(q('textarea'), '  great  '); await click(button('Send rating'))
-    expect(h.createReview).toHaveBeenCalledWith({ requestId: 'r1', workerId: 'w1', clientId: 'c1', rating: 5, text: 'great' }); expect(text()).toContain('★★★★★')
+    expect(text()).toContain('Did the worker keep the appointment time?'); expect(text()).toContain('How was the quality of the work?')
+    await click(button('Send rating')); expect(text()).toContain('Tap the stars for both questions'); expect(h.createReview).not.toHaveBeenCalled()
+    await click(q('[aria-label="Did the worker keep the appointment time?: 5 stars"]')); await click(button('Send rating')); expect(h.createReview).not.toHaveBeenCalled()
+    await click(q('[aria-label="How was the quality of the work?: 4 stars"]')); await type(q('textarea'), '  great  '); await click(button('Send rating'))
+    expect(h.createReview).toHaveBeenCalledWith({ requestId: 'r1', workerId: 'w1', clientId: 'c1', punctuality: 5, quality: 4, text: 'great' }); expect(text()).toContain('on time ★★★★★, quality ★★★★☆')
   })
   it('shows the error when saving fails, and still shows the form when the earlier review cannot be read', async () => {
     h.getMyReview.mockRejectedValue(new Error('offline')); h.createReview.mockRejectedValue(new Error('denied'))
     await mount(<RateWorker {...props} />)
-    expect(text()).toContain('How was Sam?'); await click(q('[aria-label="1 star"]')); await click(button('Send rating'))
+    expect(text()).toContain('How was Sam?'); await click(q('[aria-label="Did the worker keep the appointment time?: 1 star"]')); await click(q('[aria-label="How was the quality of the work?: 1 star"]')); await click(button('Send rating'))
     expect(q('[role="alert"]')).not.toBeNull(); expect(button('Send rating')!.disabled).toBe(false)
   })
 })
