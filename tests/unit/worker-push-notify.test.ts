@@ -209,9 +209,9 @@ describe('POST /notify', () => {
       expect(pushes()).toHaveLength(0)
     })
     it.each([
-      ['confirmed', 'confirmed the service'],
-      ['cancelled', 'cancelled the service'],
-      ['accepted', 'sent the service back so it can continue'],
+      ['confirmed', 'confirmed the job'],
+      ['cancelled', 'cancelled the job'],
+      ['accepted', 'sent the job back so it can continue'],
     ])('a %s decision is stored for and pushed to BOTH the client and the worker', async (status, words) => {
       world({ status, resolution: '', clientId: 'c9', title: 'Fix sink' })
       expect(await body(await call(req))).toEqual({ sent: 2 })

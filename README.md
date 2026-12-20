@@ -24,8 +24,5 @@ US home-services marketplace. Vite + React + TS + Tailwind, Firebase Spark (Auth
 ## Error reports
 Optional Sentry error reporting (free plan): set `VITE_SENTRY_DSN` at build time. See `docs/sentry.md`.
 
-## Prices, negotiation and ratings
-Clients set a required price and photos; workers accept in one tap or negotiate; both sides rate each other. See `docs/offers-and-ratings.md`.
-
 ## Docs
 `docs/decisions.md`, `docs/rules-explanation.md`, `docs/read-budget.md`, `docs/open-questions.md`, `docs/user-tasks.md`.

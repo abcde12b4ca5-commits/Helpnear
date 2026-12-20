@@ -31,7 +31,7 @@ export function CancelForm({ onCancel, onClose }: { onCancel: (reason: string) =
         <input required minLength={3} maxLength={200} className={`${input} mt-1`} value={reason} onChange={(e) => setReason(e.target.value)} />
       </label>
       <button className={btn} disabled={busy}>{busy ? 'Cancelling...' : 'Confirm cancel'}</button>
-      <button type="button" className={btnGhost} onClick={onClose}>Keep service</button>
+      <button type="button" className={btnGhost} onClick={onClose}>Keep job</button>
     </form>
   )
 }

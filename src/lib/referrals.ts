@@ -58,7 +58,7 @@ export async function listReferrals(status: ReferralDoc['status']): Promise<Refe
   return s.docs.map(withId).sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis())
 }
 /** Admin: approve by hand (the scheduled worker normally does this by itself after the invited client's first confirmed job) or reject.
- *  Approving gives the inviter `freeJobs` extra free services: the same counter that plans use (cBought for a client, wBought for a worker). */
+ *  Approving gives the inviter `freeJobs` extra free jobs: the same counter that plans use (cBought for a client, wBought for a worker). */
 export async function decideReferral(adminId: string, id: string, approve: false | { freeJobs: number }) {
   let field: 'cBought' | 'wBought' = 'cBought'
   let hasBilling = false

@@ -40,7 +40,7 @@ export default function PushPrompt({ uid, variant = 'bar', reason }: { uid: stri
     setBusy(true); setError(null)
     try { const r = await enablePush(uid); if (r === 'enabled') setStatus('on'); else { setStatus('blocked'); setError('Alerts were not allowed. You can change this in your browser settings.') } } catch (e) { setError(friendlyError(e)) } finally { setBusy(false) }
   }
-  const why = reason ?? 'New requests, offers and service updates, even when the site is closed.'
+  const why = reason ?? 'New requests, offers and job updates, even when the site is closed.'
   const shell = isCard ? `${card} text-sm` : 'bg-sf px-4 py-3 pt-20 text-center text-sm'
   return (
     <div className={shell} role="region" aria-label="Phone alerts">

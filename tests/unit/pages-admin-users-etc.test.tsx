@@ -34,7 +34,6 @@ vi.mock('../../src/lib/cache', () => ({ clearCache: (...a: unknown[]) => h.clear
 vi.mock('../../src/lib/catalog', () => ({ getCategories: (...a: unknown[]) => h.getCategories(...a), getAppConfig: () => h.getAppConfig() }))
 vi.mock('../../src/lib/discipline', () => ({ escalate: (...a: unknown[]) => h.escalate(...a), freezeUser: (...a: unknown[]) => h.freezeUser(...a), unfreezeUser: (...a: unknown[]) => h.unfreezeUser(...a), banAndVoid: (...a: unknown[]) => h.banAndVoid(...a), getUserStrikes: (...a: unknown[]) => h.getUserStrikes(...a), removeStrike: (...a: unknown[]) => h.removeStrike(...a) }))
 vi.mock('../../src/lib/reviews', () => ({ getWorkerReviews: (...a: unknown[]) => h.getWorkerReviews(...a), createReview: (...a: unknown[]) => h.createReview(...a) }))
-vi.mock('../../src/components/RateWorker', () => ({ default: (p: { requestId: string; workerId: string; clientId: string; workerName: string }) => <p data-testid="rate">RATE {p.requestId} {p.workerId} {p.clientId} {p.workerName}</p> }))
 vi.mock('../../src/components/ReportButton', () => ({ default: ({ targetId }: { targetId: string }) => <button>REPORT {targetId}</button> }))
 
 import Categories from '../../src/pages/admin/Categories'
@@ -229,13 +228,16 @@ describe('Worker profile page', () => {
     h.docs['workers/w1'] = worker(); await page(); expect(text()).not.toContain('Self-reported')
   })
   it('says the profile was not found for a missing worker, or one that cannot be loaded', async () => { h.docs = {}; await page('/worker/nobody'); expect(text()).toContain('Profile not found.') })
-  it('a client who came from a finished job gets the rating form (the two questions); others do not', async () => {
-    await page(); expect(q('[data-testid="rate"]')).toBeNull(); unmount()
-    await page('/worker/w1?request=r9'); expect(q('[data-testid="rate"]')!.textContent).toBe('RATE r9 w1 c1 Sam Lee'); unmount()
-    h.auth = { user: { uid: 'w2' }, profile: { role: 'worker' } }; await page('/worker/w1?request=r9'); expect(q('[data-testid="rate"]')).toBeNull()
+  it('a client who came from a finished job can leave a review; others cannot', async () => {
+    await page(); expect(q('form')).toBeNull(); unmount()
+    await page('/worker/w1?request=r9'); expect(q('form')).not.toBeNull(); unmount()
+    h.auth = { user: { uid: 'w2' }, profile: { role: 'worker' } }; await page('/worker/w1?request=r9'); expect(q('form')).toBeNull()
   })
-  it('shows the average for being on time and for quality, and the two scores on each review that has them', async () => {
-    h.getWorkerReviews.mockResolvedValue({ items: [{ id: 'a', rating: 5, punctuality: 5, quality: 4, text: 'Great' }, { id: 'b', rating: 3, text: 'OK' }], average: 4, punctuality: 4.5, quality: 3.5 }); await page()
-    expect(text()).toContain('On time 4.5'); expect(text()).toContain('Quality 3.5'); expect(qa('section li').map((l) => l.textContent)).toEqual(['★★★★★ (on time 5, quality 4) Great', '★★★ OK'])
+  it('submits the review with the chosen stars and a trimmed comment, thanks the client and reloads the reviews', async () => {
+    h.createReview.mockResolvedValue(undefined); await page('/worker/w1?request=r9'); await type(q('#rating'), '4'); await type(q('#rtext'), '  Good work  '); await click(button('Submit review'))
+    expect(h.createReview).toHaveBeenCalledWith({ requestId: 'r9', workerId: 'w1', clientId: 'c1', rating: 4, text: 'Good work' }); expect(q('[role="status"]')!.textContent).toBe('Thanks for your review.'); expect(q('form')).toBeNull(); expect(h.getWorkerReviews).toHaveBeenCalledTimes(2)
+  })
+  it('shows the error and keeps the form when the review cannot be saved', async () => {
+    h.createReview.mockRejectedValue(new Error('You already reviewed this job.')); await page('/worker/w1?request=r9'); await click(button('Submit review')); expect(q('[role="alert"]')!.textContent).toBe('You already reviewed this job.'); expect(q('form')).not.toBeNull()
   })
 })

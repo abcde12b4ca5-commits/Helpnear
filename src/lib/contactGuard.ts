@@ -45,7 +45,7 @@ export function containsContact(raw: string): boolean {
 }
 
 const CONTACT_MESSAGE =
-  'For everyone’s safety, phone numbers, emails, links and social handles are not allowed here. Describe the request and the place instead. Everything is arranged inside Helpnear.'
+  'For everyone’s safety, phone numbers, emails, links and social handles are not allowed here. Describe the job and the place instead. Everything is arranged inside Helpnear.'
 
 /** Returns an error message for the first field that contains contact details, or null when all are clean. */
 export function firstContactProblem(fields: Record<string, string | undefined>): string | null {

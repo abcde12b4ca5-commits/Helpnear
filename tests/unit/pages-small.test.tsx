@@ -55,7 +55,7 @@ describe('Plans page', () => {
   it('shows usage, the plans to buy, and the right wording for the role', async () => {
     await mount(<Plans />)
     expect(text()).toContain('Accept requests with a free allowance'); expect(text()).toContain('3 of 10'); expect(text()).toContain('7 left')
-    expect(text()).toContain('Starter'); expect(text()).toContain('20 services'); expect(text()).toContain('$15.00')
+    expect(text()).toContain('Starter'); expect(text()).toContain('20 jobs'); expect(text()).toContain('$15.00')
     expect(q('[role="progressbar"]')!.getAttribute('aria-valuenow')).toBe('3')
   })
   it('a client sees the client wording and the client plans', async () => {
@@ -76,7 +76,7 @@ describe('Plans page', () => {
   it('lists past payments with their status', async () => {
     h.listMyInvoices.mockResolvedValue([{ id: 'i1', packageName: 'Starter', jobs: 20, chargeCents: 1500, status: 'paid', createdAt: 1_700_000_000_000 }, { id: 'i2', packageName: '', jobs: 5, chargeCents: 500, status: 'pending', createdAt: 1_700_000_000_000 }])
     await mount(<Plans />)
-    expect(text()).toContain('Paid'); expect(text()).toContain('Waiting for payment'); expect(text()).toContain('Plan · 5 services')
+    expect(text()).toContain('Paid'); expect(text()).toContain('Waiting for payment'); expect(text()).toContain('Plan · 5 jobs')
   })
   it('shows the error (not an endless spinner) when loading fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined); h.getAppConfig.mockRejectedValue(new Error('offline'))

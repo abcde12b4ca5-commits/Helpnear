@@ -70,7 +70,7 @@ export async function enablePush(uid: string): Promise<'enabled' | 'denied'> {
   if (await Notification.requestPermission() !== 'granted') return 'denied'
   const done = await registerDevice(uid)
   if (!done) return 'denied'
-  void done.registration.showNotification('Alerts are on', { body: 'You will get new requests, offers and service updates here, even when the site is closed.', icon: '/icon-192.png', vibrate: [120, 60, 120, 60, 240] } as NotificationOptions)
+  void done.registration.showNotification('Alerts are on', { body: 'You will get new requests, offers and job updates here, even when the site is closed.', icon: '/icon-192.png', vibrate: [120, 60, 120, 60, 240] } as NotificationOptions)
   return 'enabled'
 }
 
@@ -88,7 +88,7 @@ export function showAppBadge(count: number): void {
   try { void (count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.())?.catch(() => undefined) } catch { /* no badge support */ }
 }
 
-export type PushEvent = 'offer_from_worker' | 'offer_counter' | 'offer_agreed' | 'offer_declined' | 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
+export type PushEvent = 'accepted' | 'quote_updated' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'reviewed' | 'disputed_by_worker' | 'disputed_by_client' | 'cancelled_by_worker' | 'cancelled_by_client'
 
 async function callWorker(path: string, body: Record<string, string>): Promise<void> {
   if (!auth.currentUser) return

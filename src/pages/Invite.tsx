@@ -29,12 +29,12 @@ export default function Invite() {
     try { await navigator.clipboard.writeText(link); setNote('Link copied.') } catch { setNote('Press and hold the link above to copy it.') }
   }
   async function share() {
-    try { await navigator.share({ title: 'Helpnear', text: 'Post a request or find work near you on Helpnear. It is free to use.', url: link }) } catch { /* closed without sharing */ }
+    try { await navigator.share({ title: 'Helpnear', text: 'Post a home job or find work near you on Helpnear. It is free to use.', url: link }) } catch { /* closed without sharing */ }
   }
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Invite & earn" sub="Share Helpnear with a client or a worker. When their first service is confirmed and our team approves it, you get extra free services added to your account." />
+      <PageHeader title="Invite & earn" sub="Share Helpnear with a client or a worker. When their first job is confirmed and our team approves it, you get extra free jobs added to your account." />
       {!cfg.referralEnabled && <p className={`${card} text-sm`} role="status">The invite program is not open yet. Check back soon.</p>}
       {cfg.referralEnabled && (
         <>
@@ -53,7 +53,7 @@ export default function Invite() {
             <ol className="list-decimal space-y-1 pl-5 text-sm">
               <li>Send your link to someone who needs help at home (a new client).</li>
               <li>They sign up with your link.</li>
-              <li>When their first service is confirmed, <strong>you automatically get {cfg.referralFreeJobs} free service{cfg.referralFreeJobs === 1 ? '' : 's'}</strong> added to your account.</li>
+              <li>When their first job is confirmed, <strong>you automatically get {cfg.referralFreeJobs} free job{cfg.referralFreeJobs === 1 ? '' : 's'}</strong> added to your account.</li>
             </ol>
           </section>
 
@@ -67,7 +67,7 @@ export default function Invite() {
                 </p>
                 {rewarded.length > 0 && (
                   <ul className="space-y-1 text-sm">
-                    {rewarded.map((r) => <li key={r.id}>{r.freeJobs ?? 0} free service{r.freeJobs === 1 ? '' : 's'} added ({date(r.rewardedAt)}).</li>)}
+                    {rewarded.map((r) => <li key={r.id}>{r.freeJobs ?? 0} free job{r.freeJobs === 1 ? '' : 's'} added ({date(r.rewardedAt)}).</li>)}
                   </ul>
                 )}
               </>
@@ -78,14 +78,14 @@ export default function Invite() {
 
       {invitation && (
         <section className={`${card} text-sm`} aria-label="Your invitation" role="note">
-          {invitation.status === 'pending' && <>You were invited to Helpnear by a friend. Post your first request: when it is confirmed, your friend earns {cfg.referralFreeJobs} free service{cfg.referralFreeJobs === 1 ? '' : 's'}.</>}
-          {invitation.status === 'rewarded' && <>Thank you! Your friend earned their free services ({date(invitation.rewardedAt)}).</>}
+          {invitation.status === 'pending' && <>You were invited to Helpnear by a friend. Post your first job: when it is confirmed, your friend earns {cfg.referralFreeJobs} free job{cfg.referralFreeJobs === 1 ? '' : 's'}.</>}
+          {invitation.status === 'rewarded' && <>Thank you! Your friend earned their free jobs ({date(invitation.rewardedAt)}).</>}
           {invitation.status === 'rejected' && <>Your invitation was not eligible for a reward.</>}
         </section>
       )}
 
       <p className="text-xs text-mu">
-        Rewards are free services on your Helpnear account. They have no cash value and cannot be transferred. Only new clients count, and only after their first service is confirmed. We may refuse or cancel rewards for self-invites, duplicate or fake accounts, or misuse.
+        Rewards are free jobs on your Helpnear account. They have no cash value and cannot be transferred. Only new clients count, and only after their first job is confirmed. We may refuse or cancel rewards for self-invites, duplicate or fake accounts, or misuse.
       </p>
     </div>
   )

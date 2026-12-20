@@ -48,7 +48,7 @@ export function notificationTarget(n: NotificationDoc, role: string | undefined)
   if (/^article-[a-z0-9][a-z0-9-]{1,80}$/.test(n.requestId)) return { to: `/blog/${n.requestId.slice(8)}`, external: true }
   if (n.requestId === 'account') return { to: role === 'worker' ? '/dashboard' : '/my-requests', external: false }
   if (n.type === 'new_request') return { to: '/feed', external: false }
-  if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker' || n.type === 'offer' || n.type === 'client_reviewed') return { to: '/my-requests', external: false }
-  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client' || n.type === 'reviewed' || n.type === 'offer_reply') return { to: '/dashboard', external: false }
+  if (n.type === 'claim' || n.type === 'done' || n.type === 'cancelled_by_worker') return { to: '/my-requests', external: false }
+  if (n.type === 'agreed' || n.type === 'confirmed' || n.type === 'cancelled_by_client' || n.type === 'reviewed') return { to: '/dashboard', external: false }
   return { to: role === 'worker' ? '/dashboard' : '/my-requests', external: false }
 }

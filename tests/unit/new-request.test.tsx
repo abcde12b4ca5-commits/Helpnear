@@ -52,15 +52,9 @@ const alertText = () => qa('[role="alert"]').at(-1)?.textContent ?? '' // the er
 const inDays = (d: number) => localInput(new Date(Date.now() + d * 86_400_000))
 const cat = (o = {}) => ({ id: 'handyman', name: 'Handyman', enabled: true, riskLevel: 'low', requiresLicenseCheck: false, allowedServices: ['Fix taps', 'Hang shelves'], blockedKeywords: ['gas'], notes: '', disabledStates: ['NY'], ...o })
 
-/** Adds one photo to the nth group (the file input of that group). */
-async function addPhoto(n = 0) {
-  const input = qa<HTMLInputElement>('input[type="file"]')[n]; Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })], configurable: true }); await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
-}
-
 /** Fills the whole form correctly (everything checked once), leaving the caller to change one thing. */
 async function fillValid() {
   await click(q('[data-pick]')); await click(button('Handyman')); await type(q('#t-1'), 'Fix leaking tap'); await type(q('#d-1'), 'The kitchen tap leaks all day, please bring a new washer.')
-  await type(q('#pr-1'), '120'); await addPhoto()
   h.when = inDays(3); await click(q('[data-when]')); await click(q('[data-map]')); await type(q('#addr'), '12 Oak Street, apartment 3'); await type(q('#landmark'), 'blue gate')
 }
 
@@ -69,7 +63,6 @@ beforeEach(() => {
   h.auth = { user: { uid: 'c1' } }; h.areas = []; h.when = ''
   h.getCategories.mockResolvedValue([cat(), cat({ id: 'cleaning', name: 'Cleaning', blockedKeywords: [], disabledStates: [] }), cat({ id: 'off', name: 'Switched off', enabled: false })]); h.getAppConfig.mockResolvedValue({ maxWorkersPerRequest: 4 })
   h.createRequests.mockResolvedValue(['g-0']); h.getPostCooldownSeconds.mockResolvedValue(0); h.loadCities.mockResolvedValue([]); h.placeForPin.mockImplementation((_cur: unknown, _list: unknown, pin: { lat: number }) => (pin.lat > 35 ? null : h.place))
-  h.compressImage.mockResolvedValue('data:image/jpeg;base64,AAA')
   window.HTMLElement.prototype.scrollIntoView = vi.fn(); vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 afterEach(() => { unmount(); vi.restoreAllMocks() })
@@ -83,7 +76,7 @@ describe('NewRequest: loading and layout', () => {
     h.getCategories.mockRejectedValueOnce(new Error('offline')); await mount(); expect(alertText()).toBe('offline'); expect(q('form')).toBeNull()
   })
   it('lists everything still needed, and clears the list item by item', async () => {
-    await mount(); expect(text()).toContain('Still needed to post: service · title (5+ characters) · details (0/20 characters) · price · a photo · date and time · your home on the map · address details (0/10 characters)')
+    await mount(); expect(text()).toContain('Still needed to post: service · title (5+ characters) · details (0/20 characters) · date and time · your home on the map · address details (0/10 characters)')
     await click(button('Handyman')); await type(q('#t-1'), 'Fix tap'); expect(text()).not.toContain('service ·'); expect(text()).not.toContain('title (5+')
   })
   it('the summary shows where, groups, workers, when and that it is free', async () => {
@@ -117,8 +110,8 @@ describe('NewRequest: photos', () => {
   const pick = async (n: number) => { const input = q<HTMLInputElement>('input[type="file"]')!; Object.defineProperty(input, 'files', { value: Array.from({ length: n }, (_, i) => new File(['x'], `${i}.jpg`, { type: 'image/jpeg' })), configurable: true }); await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) }) }
   it('adds shrunk photos up to the limit, hides the picker when full, and lets the client remove one', async () => {
     h.compressImage.mockImplementation(async (f: File) => `data:image/jpeg;base64,${f.name}`); await mount(); await pick(3)
-    expect(h.compressImage).toHaveBeenCalledTimes(MAX_PHOTOS); expect(qa('img[alt^="Photo of the request"]')).toHaveLength(MAX_PHOTOS); expect(q('input[type="file"]')).toBeNull()
-    await click(q('[aria-label="Remove photo 1"]')); expect(qa('img[alt^="Photo of the request"]')).toHaveLength(MAX_PHOTOS - 1); expect(q('input[type="file"]')).not.toBeNull()
+    expect(h.compressImage).toHaveBeenCalledTimes(MAX_PHOTOS); expect(qa('img[alt^="Job photo"]')).toHaveLength(MAX_PHOTOS); expect(q('input[type="file"]')).toBeNull()
+    await click(q('[aria-label="Remove photo 1"]')); expect(qa('img[alt^="Job photo"]')).toHaveLength(MAX_PHOTOS - 1); expect(q('input[type="file"]')).not.toBeNull()
   })
   it('shows the reason when a photo cannot be used', async () => { h.compressImage.mockRejectedValue(new Error('Choose a picture file.')); await mount(); await pick(1); expect(alertText()).toBe('Choose a picture file.'); expect(qa('img')).toHaveLength(0) })
 })
@@ -180,32 +173,13 @@ describe('NewRequest: checks before posting', () => {
   })
 })
 
-describe('NewRequest: price and photos are required', () => {
-  it('refuses to post without a price, with a wrong price, or with a price below $1, and says which group', async () => {
-    await mount(); await fillValid()
-    for (const bad of ['', 'free', '0.50', '10001']) { await type(q('#pr-1'), bad); await submit(); expect(alertText()).toContain('enter the price you will pay per worker') }
-    expect(h.createRequests).not.toHaveBeenCalled()
-    await type(q('#pr-1'), '$1,000.25'); await submit(); expect(h.createRequests.mock.calls[0][0].positions[0].offerCents).toBe(100025)
-  })
-  it('refuses to post without a photo, and the "still needed" list asks for it', async () => {
-    await mount(); await click(q('[data-pick]')); await click(button('Handyman')); await type(q('#t-1'), 'Fix leaking tap'); await type(q('#d-1'), 'The kitchen tap leaks all day, please bring a new washer.'); await type(q('#pr-1'), '120')
-    expect(text()).toContain('a photo'); expect(text()).toContain('Photos (required, 1 to'); expect(text()).not.toContain('Budget (optional)')
-    await click(q('[aria-label="Service"] button')); h.when = inDays(3); await click(q('[data-when]')); await click(q('[data-map]')); await type(q('#addr'), '12 Oak Street, apartment 3')
-    await submit(); expect(alertText()).toContain('add at least one photo'); expect(h.createRequests).not.toHaveBeenCalled()
-  })
-  it('each group needs its own price and photo', async () => {
-    await mount(); await fillValid(); await click(button('+ Add another kind of worker')); await click(qa('[aria-label="Service"]')[1].querySelectorAll('button')[1]); await type(q('#t-2'), 'Paint the fence'); await type(q('#d-2'), 'Paint the whole back fence, two coats please.')
-    await submit(); expect(alertText()).toContain('Worker group 2: enter the price'); await type(q('#pr-2'), '90'); await submit(); expect(alertText()).toContain('Worker group 2: add at least one photo'); expect(h.createRequests).not.toHaveBeenCalled()
-  })
-})
-
 describe('NewRequest: posting', () => {
   it('sends everything, once, and goes to "My requests"', async () => {
-    await mount(); await fillValid(); await submit()
+    await mount(); await fillValid(); await type(q('#budget'), '  $100-$150 '); await submit()
     expect(h.createRequests).toHaveBeenCalledTimes(1); const arg = h.createRequests.mock.calls[0][0]
-    expect(arg).toMatchObject({ clientId: 'c1', zip: '78701', city: 'Austin', state: 'TX', lat: 30.27, lng: -97.74, cell: encodeGeohash(30.27, -97.74, CELL_PRECISION), area: '', urgency: 'this_week' }); expect(arg).not.toHaveProperty('budgetRange')
+    expect(arg).toMatchObject({ clientId: 'c1', zip: '78701', city: 'Austin', state: 'TX', lat: 30.27, lng: -97.74, cell: encodeGeohash(30.27, -97.74, CELL_PRECISION), area: '', urgency: 'this_week', budgetRange: '$100-$150' })
     expect(arg.scheduledAt).toBeInstanceOf(Date); expect(arg.location).toEqual({ addressDetails: '12 Oak Street, apartment 3', landmark: 'blue gate', pinLat: 30.28, pinLng: -97.75 })
-    expect(arg.positions).toEqual([{ categoryId: 'handyman', categoryName: 'Handyman', workersNeeded: 1, title: 'Fix leaking tap', description: 'The kitchen tap leaks all day, please bring a new washer.', images: ['data:image/jpeg;base64,AAA'], offerCents: 12000 }]); expect(h.navigate).toHaveBeenCalledWith('/my-requests')
+    expect(arg.positions).toEqual([{ categoryId: 'handyman', categoryName: 'Handyman', workersNeeded: 1, title: 'Fix leaking tap', description: 'The kitchen tap leaks all day, please bring a new washer.', images: [] }]); expect(h.navigate).toHaveBeenCalledWith('/my-requests')
   })
   it('sets the urgency from how soon the work is wanted', async () => {
     await mount(); await fillValid(); for (const [when, urgency] of [[localInput(new Date(Date.now() + 5 * 3600_000)), 'asap'], [inDays(10), 'flexible']] as const) { h.when = when; await click(q('[data-when]')); await submit(); expect(h.createRequests.mock.calls.at(-1)![0].urgency).toBe(urgency) }
@@ -214,8 +188,8 @@ describe('NewRequest: posting', () => {
     h.areas = [{ name: 'Zilker', lat: 30.28, lng: -97.75 }]; await mount(); await fillValid(); await click(qa('[data-area]')[0]); await submit(); expect(h.createRequests.mock.calls[0][0].area).toBe('Zilker')
   })
   it('posts several groups together, each with its own service, title and worker count', async () => {
-    await mount(); await fillValid(); await click(button('+ Add another kind of worker')); await click(qa('[aria-label="Service"]')[1].querySelectorAll('button')[1]); await type(q('#t-2'), 'Paint the fence'); await type(q('#d-2'), 'Paint the whole back fence, two coats please.'); await type(q('#wn-2'), '2'); await type(q('#pr-2'), '85.50'); await addPhoto(1)
-    await submit(); const positions = h.createRequests.mock.calls[0][0].positions; expect(positions.map((p: { categoryId: string; workersNeeded: number; offerCents: number }) => [p.categoryId, p.workersNeeded, p.offerCents])).toEqual([['handyman', 1, 12000], ['cleaning', 2, 8550]])
+    await mount(); await fillValid(); await click(button('+ Add another kind of worker')); await click(qa('[aria-label="Service"]')[1].querySelectorAll('button')[1]); await type(q('#t-2'), 'Paint the fence'); await type(q('#d-2'), 'Paint the whole back fence, two coats please.'); await type(q('#wn-2'), '2')
+    await submit(); const positions = h.createRequests.mock.calls[0][0].positions; expect(positions.map((p: { categoryId: string; workersNeeded: number }) => [p.categoryId, p.workersNeeded])).toEqual([['handyman', 1], ['cleaning', 2]])
   })
   it('shows "Posting..." while busy and stays on the page when posting fails', async () => {
     let fail!: (e: Error) => void; h.createRequests.mockReturnValue(new Promise((_, rej) => { fail = rej })); await mount(); await fillValid(); await submit(); expect(button('Posting...')!.disabled).toBe(true)

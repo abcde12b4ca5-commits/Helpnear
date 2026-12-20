@@ -46,7 +46,7 @@ const runFrames = async (ts = 0) => { const f = frames; frames = []; await act(a
 describe('Home', () => {
   it('signed out: two equally strong buttons (worker first), to sign-up with the right role', async () => {
     await mount(<Home />)
-    expect(q('h1')!.textContent).toBe('Find work. Find help. Next door.'); expect(q('.hn-hero .hn-cta a.hn-y')!.getAttribute('href')).toBe('/signup?role=worker'); expect(text()).toContain('I’m a worker →'); expect(text()).toContain('Need a worker? Post a request →')
+    expect(q('h1')!.textContent).toBe('Find work. Find help. Next door.'); expect(q('.hn-hero .hn-cta a.hn-y')!.getAttribute('href')).toBe('/signup?role=worker'); expect(text()).toContain('I’m a worker →'); expect(text()).toContain('Need a worker? Post a job →')
     expect(hrefs('.hn-hero .hn-cta a')).toEqual(['/signup?role=worker', '/signup']); expect(hrefs('.hn-fin a')).toEqual(['/signup?role=worker', '/signup'])
   })
   it('a signed-in client goes straight to posting a request, with one final button', async () => {
@@ -62,7 +62,7 @@ describe('Home', () => {
     expect(qa('#cities .hn-tg li')).toHaveLength(homeCities.length); expect(hrefs('#cities a')).toContain(`/locations/${homeCities[0].slug}/`); expect(hrefs('#cities a')).toContain('/locations/')
   })
   it('shows the three steps and the four headline numbers', async () => {
-    await mount(<Home />); expect(qa('#how .hn-hr')).toHaveLength(3); expect(qa('#nm > div').map((d) => d.textContent)).toEqual(['50states covered', `${TRADES.length}trades open`, '5workers per request, max', '$0platform fee on services'])
+    await mount(<Home />); expect(qa('#how .hn-hr')).toHaveLength(3); expect(qa('#nm > div').map((d) => d.textContent)).toEqual(['50states covered', `${TRADES.length}trades open`, '5workers per request, max', '$0platform fee on jobs'])
   })
   it('moves the hero columns with the scroll (opposite directions), once per frame', async () => {
     await mount(<Home />); Object.defineProperty(window, 'scrollY', { value: 100, configurable: true })

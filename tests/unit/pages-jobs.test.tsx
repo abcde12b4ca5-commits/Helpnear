@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The three job pages: the worker's "My services", the client's "My requests" and the worker's "Requests for you" feed.
+// The three job pages: the worker's "My jobs", the client's "My requests" and the worker's "Requests for you" feed.
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
@@ -9,17 +9,11 @@ const h = vi.hoisted(() => {
   const fns = ['cancelClaim', 'editQuote', 'getLocation', 'getWorkerClaims', 'getWorkerStats', 'markDone', 'openDispute', 'getMyStrikes', 'agreeClaim', 'cancelRequest', 'closeRequest', 'confirmDone', 'getClientStats', 'getMyRequests', 'getRequestClaims', 'reopenClaim', 'reportNoShow', 'getPhotos', 'acceptRequest', 'declineRequest', 'getClaimedIds', 'getDeclined', 'loadFeed', 'saveClaimedIds'] as const
   const req: Record<string, ReturnType<typeof vi.fn>> = {}
   for (const f of fns) req[f] = vi.fn()
-  const offerFns = ['getWorkerOffers', 'getClientOffers', 'proposeOffer', 'approveOffer', 'counterOffer', 'declineOffer', 'withdrawOffer'] as const
-  const off: Record<string, ReturnType<typeof vi.fn>> = {}
-  for (const f of offerFns) off[f] = vi.fn()
-  return { req, off, auth: {} as Record<string, unknown>, getCategories: vi.fn(), getAppConfig: vi.fn(), getRatings: vi.fn(), getClientRating: vi.fn() }
+  return { req, auth: {} as Record<string, unknown>, getCategories: vi.fn(), getAppConfig: vi.fn(), getRatings: vi.fn() }
 })
 vi.mock('../../src/lib/requests', () => ({
   ...h.req, newFeedState: () => ({ cursor: null, step: 0 }), noShowOpensAt: (c: { scheduledAt?: { toMillis: () => number } }, hrs: number) => (c.scheduledAt ? c.scheduledAt.toMillis() + hrs * 3600_000 : null),
 }))
-vi.mock('../../src/lib/offers', () => ({ ...h.off }))
-vi.mock('../../src/lib/clientReviews', () => ({ getClientRating: (...a: unknown[]) => h.getClientRating(...a) }))
-vi.mock('../../src/components/RateClient', () => ({ default: ({ workerId, clientId }: { workerId: string; clientId: string }) => <p>RATE CLIENT {clientId} BY {workerId}</p> }))
 vi.mock('../../src/lib/auth', () => ({ useAuth: () => h.auth }))
 vi.mock('../../src/lib/catalog', () => ({ getCategories: () => h.getCategories(), getAppConfig: () => h.getAppConfig() }))
 vi.mock('../../src/lib/reviews', () => ({ getRatings: (...a: unknown[]) => h.getRatings(...a) }))
@@ -52,11 +46,10 @@ const type = async (el: Element | null, value: string) => {
 const ts = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) })
 const claim = (o = {}) => ({ requestId: 'r1', workerId: 'w1', clientId: 'c1', workerName: 'Sam', title: 'Fix sink', categoryName: 'Plumbing', status: 'accepted', quotedCents: 5000, note: 'Includes parts', clientAgreed: false, ...o })
 const page = <T,>(items: T[], done = true) => ({ items, cursor: done ? null : { id: 'cur' }, done })
-const stats = (o = {}) => ({ active: 2, waitingConfirmation: 1, completed: 4, totalCents: 125_000, openCents: 30_000, requests: 7, accepted: 9, ...o })
+const stats = (o = {}) => ({ active: 2, waitingConfirmation: 1, completed: 4, totalCents: 125_000, openCents: 30_000, requests: 7, ...o })
 
 beforeEach(() => {
-  for (const f of [...Object.values(h.req), ...Object.values(h.off)]) f.mockReset(); for (const f of [h.getCategories, h.getAppConfig, h.getRatings, h.getClientRating]) f.mockReset()
-  h.off.getWorkerOffers.mockResolvedValue([]); h.off.getClientOffers.mockResolvedValue([]); h.getClientRating.mockResolvedValue({ average: 0, count: 0 })
+  for (const f of Object.values(h.req)) f.mockReset(); for (const f of [h.getCategories, h.getAppConfig, h.getRatings]) f.mockReset()
   h.auth = { user: { uid: 'w1' }, worker: { displayName: 'Sam' }, verified: true }
   h.getCategories.mockResolvedValue([{ id: 'plumbing', name: 'Plumbing' }]); h.getAppConfig.mockResolvedValue({ noShowAfterHours: 2, noShowFreezeAt: 2, noShowFreezeDays: 30, freezeDays: 7, penaltyWindowDays: 30, clientFreezeAt: 3, workerFreezeAt: 5 })
   h.req.getMyStrikes.mockResolvedValue([]); h.req.getWorkerStats.mockResolvedValue(stats()); h.req.getClientStats.mockResolvedValue(stats()); h.getRatings.mockResolvedValue({})
@@ -64,7 +57,7 @@ beforeEach(() => {
 })
 afterEach(() => { unmount(); vi.restoreAllMocks() })
 
-describe('WorkerDashboard ("My services")', () => {
+describe('WorkerDashboard ("My jobs")', () => {
   const jobs = () => [claim(), claim({ requestId: 'r2', title: 'Paint', status: 'done', finalCents: 9000, clientAgreed: true }), claim({ requestId: 'r3', title: 'Mow', status: 'confirmed', finalCents: 7000, clientAgreed: true }), claim({ requestId: 'r4', title: 'Old', status: 'cancelled' })]
   beforeEach(() => h.req.getWorkerClaims.mockResolvedValue(page(jobs())))
   it('loads the jobs into one column per stage with counts, plus a section for disputed and cancelled ones', async () => {
@@ -79,11 +72,11 @@ describe('WorkerDashboard ("My services")', () => {
   })
   it('shows the figures once loaded, dots while waiting, and a dash when they cannot be read', async () => {
     h.req.getWorkerStats.mockReturnValue(new Promise(() => undefined)); await mount(<WorkerDashboard />); expect(q('.hn-strip')!.textContent).toContain('...'); unmount()
-    h.req.getWorkerStats.mockResolvedValue(stats()); await mount(<WorkerDashboard />); expect(text()).toContain('$1,250.00'); expect(text()).toContain('Completed services'); expect(q('.hn-strip')!.textContent).toContain('9Services accepted'); expect(text()).toContain('the price you agreed on'); unmount()
+    h.req.getWorkerStats.mockResolvedValue(stats()); await mount(<WorkerDashboard />); expect(text()).toContain('$1,250.00'); expect(text()).toContain('Completed jobs'); unmount()
     h.req.getWorkerStats.mockRejectedValueOnce(new Error('x')); await mount(<WorkerDashboard />); expect(q('.hn-strip')!.textContent).toContain('-')
   })
-  it('says there are no services, and shows an error when loading fails', async () => {
-    h.req.getWorkerClaims.mockResolvedValue(page([])); await mount(<WorkerDashboard />); expect(text()).toContain('No services here yet'); unmount()
+  it('says there are no jobs, and shows an error when loading fails', async () => {
+    h.req.getWorkerClaims.mockResolvedValue(page([])); await mount(<WorkerDashboard />); expect(text()).toContain('No jobs here yet'); unmount()
     h.req.getWorkerClaims.mockRejectedValueOnce(new Error('denied')); await mount(<WorkerDashboard />); expect(q('[role="alert"]')!.textContent).toBe('denied')
   })
   it('a tab loads only that status; "Load more" continues from the last page and disappears at the end', async () => {
@@ -114,7 +107,7 @@ describe('WorkerDashboard ("My services")', () => {
   })
   it('cancels a job with a reason', async () => {
     const c = claim(); h.req.getWorkerClaims.mockResolvedValue(page([c])); h.req.cancelClaim.mockResolvedValue(undefined); await mount(<WorkerDashboard />)
-    await click(button('Cancel service')); await type(q('form input'), 'Truck broke down'); await click(button('Confirm cancel')); expect(h.req.cancelClaim).toHaveBeenCalledWith(c, 'worker', 'Truck broke down')
+    await click(button('Cancel job')); await type(q('form input'), 'Truck broke down'); await click(button('Confirm cancel')); expect(h.req.cancelClaim).toHaveBeenCalledWith(c, 'worker', 'Truck broke down')
   })
   it('reports a problem on an agreed or finished job', async () => {
     const c = claim({ clientAgreed: true }); h.req.getWorkerClaims.mockResolvedValue(page([c, claim({ requestId: 'r2', status: 'done', clientAgreed: true })])); h.req.openDispute.mockResolvedValue(undefined); await mount(<WorkerDashboard />)
@@ -122,7 +115,7 @@ describe('WorkerDashboard ("My services")', () => {
   })
   it('shows an error and stays on the page when an action fails', async () => {
     h.req.getWorkerClaims.mockResolvedValue(page([claim()])); h.req.cancelClaim.mockRejectedValue(new Error('Too late to cancel.')); await mount(<WorkerDashboard />)
-    await click(button('Cancel service')); await type(q('form input'), 'Reason here'); await click(button('Confirm cancel')); expect(q('[role="alert"]')!.textContent).toBe('Too late to cancel.')
+    await click(button('Cancel job')); await type(q('form input'), 'Reason here'); await click(button('Confirm cancel')); expect(q('[role="alert"]')!.textContent).toBe('Too late to cancel.')
   })
 })
 
@@ -150,9 +143,9 @@ describe('MyRequests', () => {
   it('does not read offers for a request that has none', async () => {
     h.req.getMyRequests.mockResolvedValue(page([rq({ claimsCount: 0 })])); await mount(<MyRequests />); expect(h.req.getRequestClaims).not.toHaveBeenCalled()
   })
-  it('shows requests posted together as one request with the agreement progress', async () => {
+  it('shows requests posted together as one job with the agreement progress', async () => {
     h.req.getMyRequests.mockResolvedValue(page([rq({ id: 'q2', groupId: 'g', workersNeeded: 2 }), rq({ id: 'q1', groupId: 'g', workersNeeded: 1 })])); h.req.getRequestClaims.mockResolvedValue([cl({ clientAgreed: true }), cl({ workerId: 'x', clientAgreed: true, status: 'cancelled' })]); await mount(<MyRequests />)
-    expect(text()).toContain('Request with 3 workers in 2 groups'); expect(text()).toContain('price agreed with 2 of 3')
+    expect(text()).toContain('Job with 3 workers in 2 groups'); expect(text()).toContain('price agreed with 2 of 3')
   })
   it('stops taking more workers, or cancels the whole request with a reason', async () => {
     h.req.closeRequest.mockResolvedValue(undefined); h.req.cancelRequest.mockResolvedValue(undefined); await mount(<MyRequests />)
@@ -251,135 +244,8 @@ describe('Feed ("Requests for you")', () => {
     await mount(<Feed />); const calls = h.req.loadFeed.mock.calls.length; unmount(); await mount(<Feed />); expect(h.req.loadFeed).toHaveBeenCalledTimes(calls)
   })
   it('shows photos on request: the pictures, or "No photos attached."', async () => {
-    h.req.getPhotos.mockResolvedValueOnce(['data:image/jpeg;base64,AAA']); await mount(<Feed />); await click(button('Show photos')); expect(q<HTMLImageElement>('img[alt="Photo of the request 1"]')).not.toBeNull()
+    h.req.getPhotos.mockResolvedValueOnce(['data:image/jpeg;base64,AAA']); await mount(<Feed />); await click(button('Show photos')); expect(q<HTMLImageElement>('img[alt="Job photo 1"]')).not.toBeNull()
     await click(row('Mow lawn')); h.req.getPhotos.mockResolvedValueOnce([]); await click(button('Show photos')); expect(text()).toContain('No photos attached.')
   })
   it('shows an error when the feed cannot be loaded', async () => { h.req.loadFeed.mockRejectedValue(new Error('denied')); await mount(<Feed />); expect(q('[role="alert"]')!.textContent).toBe('denied') })
-})
-
-// ---------------------------------------------------------------- posted price, negotiation, ratings
-const offer = (o = {}) => ({ id: 'q1_w2', requestId: 'q1', workerId: 'w2', clientId: 'c1', workerName: 'Mike', title: 'Fix sink', priceCents: 15000, note: 'Parts cost more', lastBy: 'worker', clientOk: false, round: 1, status: 'open', createdAt: ts(1), updatedAt: ts(2), ...o })
-
-describe('Feed: a posted price (accept in one tap, negotiate, note)', () => {
-  let n = 100
-  const rq = (o = {}) => ({ id: 'p1', clientId: 'c9', title: 'Fix sink', categoryName: 'Plumbing', city: 'Austin', state: 'TX', area: '', description: 'Leaks badly', urgency: 'asap', budgetRange: '$150', offerCents: 15000, lat: 30.3, lng: -97.7, claimsCount: 0, workersNeeded: 1, scheduledAt: null, ...o })
-  const worker = { displayName: 'Sam', workMode: 'radius', radiusMiles: 25, lat: 30.27, lng: -97.74, cities: [], matchKeys: ['k'] }
-  beforeEach(() => { n += 1; h.auth = { user: { uid: `wp${n}` }, worker, verified: true }; h.req.loadFeed.mockResolvedValue({ items: [rq()], state: {}, done: true }); h.req.getDeclined.mockResolvedValue([]); h.req.getClaimedIds.mockResolvedValue([]); h.req.saveClaimedIds.mockResolvedValue(undefined) })
-
-  it('shows the client\'s price, the three actions and the client\'s rating (or that they are new)', async () => {
-    await mount(<Feed />)
-    expect(text()).toContain("Client's price: $150.00"); for (const b of ['Accept request', 'Negotiate', 'Note', 'Decline']) expect(button(b)).not.toBeNull()
-    expect(text()).toContain('Client rating: new client, no ratings yet'); expect(text()).toContain('shared as soon as you accept the client\'s price'); expect(h.getClientRating).toHaveBeenCalledWith('c9'); unmount()
-    h.getClientRating.mockResolvedValue({ average: 4.5, count: 2 }); await mount(<Feed />); expect(text()).toContain('Client rating: 4.5 ★ from 2 workers (how clear the requests were)')
-  })
-  it('says "per worker" when the client needs several workers', async () => {
-    h.req.loadFeed.mockResolvedValue({ items: [rq({ workersNeeded: 3 })], state: {}, done: true }); await mount(<Feed />); expect(text()).toContain('$150.00 per worker')
-  })
-  it('Accept request: one tap, no form, accepts at the posted price and marks the request accepted', async () => {
-    h.req.acceptRequest.mockResolvedValue(undefined); await mount(<Feed />); await click(button('Accept request'))
-    expect(h.req.acceptRequest).toHaveBeenCalledWith({ requestId: 'p1', workerId: expect.stringMatching(/^wp/), workerName: 'Sam', note: '', via: 'posted' })
-    expect(h.req.saveClaimedIds).toHaveBeenCalled(); expect(text()).toContain('You accepted this.'); expect(text()).toContain('Workers 1 of 1'); expect(text()).toContain('Accepted')
-  })
-  it('the Note button shows an optional box; the note is trimmed and sent, and contact details are blocked', async () => {
-    h.req.acceptRequest.mockResolvedValue(undefined); await mount(<Feed />); expect(q('#an-p1')).toBeNull(); await click(button('Note')); expect(q('#an-p1')).not.toBeNull()
-    await type(q('#an-p1'), 'text me at 512-555-0199'); await click(button('Accept request')); expect(q('[role="alert"]')!.textContent).not.toBe(''); expect(h.req.acceptRequest).not.toHaveBeenCalled()
-    await type(q('#an-p1'), '  Gate code is needed  '); await click(button('Accept request')); expect(h.req.acceptRequest).toHaveBeenCalledWith(expect.objectContaining({ note: 'Gate code is needed', via: 'posted' }))
-  })
-  it('Negotiate: checks the price, refuses the posted price, sends the offer and shows "Price sent"', async () => {
-    h.off.proposeOffer.mockResolvedValue(undefined); await mount(<Feed />); await click(button('Negotiate')); expect(text()).toContain('Suggest another price'); expect(text()).toContain('does not take the service')
-    await type(q('#np-p1'), 'abc'); await click(button('Send my price')); expect(q('[role="alert"]')!.textContent).toContain('Enter your price in dollars')
-    await type(q('#np-p1'), '150'); await click(button('Send my price')); expect(q('[role="alert"]')!.textContent).toContain('That is the price the client posted')
-    await type(q('#np-p1'), '0.50'); await click(button('Send my price')); expect(q('[role="alert"]')!.textContent).toContain('Enter your price in dollars'); expect(h.off.proposeOffer).not.toHaveBeenCalled()
-    h.off.getWorkerOffers.mockResolvedValue([offer({ id: 'p1_w', requestId: 'p1', priceCents: 18000 })])
-    await type(q('#np-p1'), '180'); await type(q('#nn-p1'), '  Parts are extra  '); await click(button('Send my price'))
-    expect(h.off.proposeOffer).toHaveBeenCalledWith({ request: expect.objectContaining({ id: 'p1', offerCents: 15000 }), workerId: expect.stringMatching(/^wp/), workerName: 'Sam', priceCents: 18000, note: 'Parts are extra' })
-    expect(text()).toContain('You suggested $180.00'); expect(text()).toContain('Price sent'); expect(button('Negotiate')!.disabled).toBe(true); expect(button('Accept request')!.disabled).toBe(false)
-  })
-  it('Negotiate can be closed, and a contact detail in its note is blocked', async () => {
-    await mount(<Feed />); await click(button('Negotiate')); await type(q('#np-p1'), '180'); await type(q('#nn-p1'), 'call me at 512-555-0199'); await click(button('Send my price')); expect(h.off.proposeOffer).not.toHaveBeenCalled(); expect(q('[role="alert"]')).not.toBeNull()
-    await click(button('Cancel')); expect(q('form')).toBeNull(); expect(button('Accept request')).not.toBeNull()
-  })
-  it('when another worker took the request first: says so and removes it from the list', async () => {
-    h.req.acceptRequest.mockRejectedValue(new Error('Another worker already took this request: it already has all the workers it needs.')); await mount(<Feed />); await click(button('Accept request'))
-    expect(q('[role="alert"]')!.textContent).toContain('Another worker already took this request'); expect(qa('ul li')).toHaveLength(0)
-  })
-  it('accepting at the posted price withdraws this worker\'s own open negotiation on the same request', async () => {
-    const o = offer({ id: 'p1_w', requestId: 'p1' }); h.off.getWorkerOffers.mockResolvedValue([o]); h.off.withdrawOffer.mockResolvedValue(undefined); h.req.acceptRequest.mockResolvedValue(undefined)
-    await mount(<Feed />); expect(text()).toContain('Price sent'); await click(button('Accept request')); expect(h.off.withdrawOffer).toHaveBeenCalledWith(o); expect(text()).not.toContain('Price sent')
-  })
-  it('an older request without a posted price keeps the old form (quote + what it includes)', async () => {
-    h.req.loadFeed.mockResolvedValue({ items: [rq({ offerCents: undefined, id: 'old1' })], state: {}, done: true }); await mount(<Feed />)
-    expect(text()).not.toContain("Client's price"); expect(button('Accept request')).toBeNull(); await click(button('Accept')); expect(q('#p-old1')).not.toBeNull()
-  })
-})
-
-describe('MyRequests: price offers from workers', () => {
-  const req = (o = {}) => ({ id: 'q1', clientId: 'c1', title: 'Fix sink', categoryName: 'Plumbing', city: 'Austin', state: 'TX', area: '', description: 'd', urgency: 'asap', budgetRange: '$120', offerCents: 12000, status: 'open', claimsCount: 0, workersNeeded: 1, scheduledAt: null, ...o })
-  beforeEach(() => { h.auth = { user: { uid: 'c1' } }; h.req.getMyRequests.mockResolvedValue(page([req()])); h.req.getRequestClaims.mockResolvedValue([]); h.off.getClientOffers.mockResolvedValue([offer()]) })
-
-  it('shows the worker, their price next to the posted one, their note, and Agree / Send my price / Decline', async () => {
-    await mount(<MyRequests />)
-    expect(text()).toContain('Mike'); expect(text()).toContain('Price: $150.00'); expect(text()).toContain('(you posted $120.00)'); expect(text()).toContain('Parts cost more'); expect(text()).toContain('The worker suggests another price')
-    for (const b of ['Agree to $150.00', 'Send my price', 'Decline']) expect(button(b)).not.toBeNull()
-  })
-  it('Agree sends the answer and reloads the list', async () => {
-    h.off.approveOffer.mockResolvedValue(undefined); await mount(<MyRequests />); const calls = h.req.getMyRequests.mock.calls.length; await click(button('Agree to $150.00'))
-    expect(h.off.approveOffer).toHaveBeenCalledWith(expect.objectContaining({ id: 'q1_w2', priceCents: 15000 })); expect(h.req.getMyRequests.mock.calls.length).toBeGreaterThan(calls)
-  })
-  it('Decline sends the answer', async () => { h.off.declineOffer.mockResolvedValue(undefined); await mount(<MyRequests />); await click(button('Decline')); expect(h.off.declineOffer).toHaveBeenCalledWith(expect.objectContaining({ id: 'q1_w2' })) })
-  it('Send my price: checks the price, then sends the client\'s own price and note', async () => {
-    h.off.counterOffer.mockResolvedValue(undefined); await mount(<MyRequests />); await click(button('Send my price')); expect(text()).toContain('your address is shared with them')
-    await type(q('#cp-q1_w2'), 'x'); await click(button('Send price')); expect(q('[role="alert"]')!.textContent).toContain('Enter your price in dollars'); expect(h.off.counterOffer).not.toHaveBeenCalled()
-    await type(q('#cp-q1_w2'), '130.50'); await type(q('#cn-q1_w2'), '  Parts included please  '); await click(button('Send price'))
-    expect(h.off.counterOffer).toHaveBeenCalledWith(expect.objectContaining({ id: 'q1_w2' }), 'client', 13050, 'Parts included please')
-  })
-  it('after the last round there is no more "Send my price", only Agree or Decline', async () => {
-    h.off.getClientOffers.mockResolvedValue([offer({ round: 3 })]); await mount(<MyRequests />); expect(button('Send my price')).toBeNull(); expect(button('Agree to $150.00')).not.toBeNull()
-  })
-  it('after the client sent a price, or agreed, it only waits and offers to cancel the negotiation', async () => {
-    h.off.getClientOffers.mockResolvedValue([offer({ lastBy: 'client', clientOk: true, priceCents: 13000 })]); await mount(<MyRequests />)
-    expect(text()).toContain('Waiting for the worker to answer your price.'); expect(button('Agree to')).toBeNull(); expect(button('Send my price')).toBeNull(); expect(button('Cancel this negotiation')).not.toBeNull(); unmount()
-    h.off.getClientOffers.mockResolvedValue([offer({ clientOk: true })]); await mount(<MyRequests />); expect(text()).toContain('You agreed. Waiting for the worker to confirm.')
-  })
-  it('does not show negotiations on a request that is already filled, and a failed offers query does not break the page', async () => {
-    h.req.getMyRequests.mockResolvedValue(page([req({ status: 'filled', claimsCount: 1 })])); await mount(<MyRequests />); expect(text()).not.toContain('Mike'); unmount()
-    h.req.getMyRequests.mockResolvedValue(page([req()])); h.off.getClientOffers.mockRejectedValue(new Error('x')); await mount(<MyRequests />); expect(text()).toContain('Fix sink')
-  })
-  it('tells the client until when a worker who accepted at their price can be cancelled without a penalty', async () => {
-    const soon = Date.now() + 10 * 60_000
-    h.off.getClientOffers.mockResolvedValue([]); h.req.getMyRequests.mockResolvedValue(page([req({ status: 'filled', claimsCount: 1 })]))
-    h.req.getRequestClaims.mockResolvedValue([claim({ clientAgreed: true, agreedAt: ts(Date.now() - 20 * 60_000) })]); await mount(<MyRequests />); expect(text()).toContain('You can cancel without a penalty until'); unmount()
-    h.req.getRequestClaims.mockResolvedValue([claim({ clientAgreed: true, agreedAt: ts(soon - 60 * 60_000) })]); await mount(<MyRequests />); expect(text()).not.toContain('without a penalty')
-  })
-})
-
-describe('WorkerDashboard: price offers and rating the client', () => {
-  beforeEach(() => { h.auth = { user: { uid: 'w1' }, worker: { displayName: 'Sam' }, verified: true }; h.req.getWorkerClaims.mockResolvedValue(page([])) })
-  it('a client\'s price: Accept it (makes the deal) or send another price, or withdraw', async () => {
-    h.off.getWorkerOffers.mockResolvedValue([offer({ workerId: 'w1', lastBy: 'client', clientOk: true, priceCents: 13000 })]); h.req.acceptRequest.mockResolvedValue(undefined); await mount(<WorkerDashboard />)
-    expect(text()).toContain('Price offers'); expect(text()).toContain("Client's price: $130.00"); expect(text()).toContain('The client sent a price')
-    await click(button('Accept $130.00 and take the service')); expect(h.req.acceptRequest).toHaveBeenCalledWith({ requestId: 'q1', workerId: 'w1', workerName: 'Mike', note: '', via: 'offer' })
-  })
-  it('after the client agreed to the worker\'s price, the worker confirms to take the job', async () => {
-    h.off.getWorkerOffers.mockResolvedValue([offer({ workerId: 'w1', clientOk: true })]); h.req.acceptRequest.mockResolvedValue(undefined); await mount(<WorkerDashboard />)
-    expect(text()).toContain('The client agreed to your price'); await click(button('Confirm and take the service')); expect(h.req.acceptRequest).toHaveBeenCalledWith(expect.objectContaining({ via: 'offer', requestId: 'q1' }))
-  })
-  it('while the client has not answered, the worker can only wait or withdraw', async () => {
-    h.off.getWorkerOffers.mockResolvedValue([offer({ workerId: 'w1' })]); h.off.withdrawOffer.mockResolvedValue(undefined); await mount(<WorkerDashboard />)
-    expect(text()).toContain('Waiting for the client to answer your price.'); expect(button('Confirm and take the service')).toBeNull(); expect(button('Send another price')).toBeNull(); await click(button('Withdraw')); expect(h.off.withdrawOffer).toHaveBeenCalledWith(expect.objectContaining({ id: 'q1_w2' }))
-  })
-  it('Send another price: checks the price and the note, then sends it', async () => {
-    h.off.getWorkerOffers.mockResolvedValue([offer({ workerId: 'w1', lastBy: 'client', clientOk: true, priceCents: 13000, round: 2 })]); h.off.counterOffer.mockResolvedValue(undefined); await mount(<WorkerDashboard />)
-    await click(button('Send another price')); await type(q('#wp-q1_w2'), 'abc'); await click(button('Send price')); expect(q('[role="alert"]')!.textContent).toContain('Enter your price in dollars')
-    await type(q('#wp-q1_w2'), '140'); await type(q('#wn-q1_w2'), 'text me at 512-555-0199'); await click(button('Send price')); expect(h.off.counterOffer).not.toHaveBeenCalled()
-    await type(q('#wn-q1_w2'), 'Final price'); await click(button('Send price')); expect(h.off.counterOffer).toHaveBeenCalledWith(expect.objectContaining({ id: 'q1_w2' }), 'worker', 14000, 'Final price')
-  })
-  it('no more counters after the last round, and no offers section when there are none', async () => {
-    h.off.getWorkerOffers.mockResolvedValue([offer({ workerId: 'w1', lastBy: 'client', clientOk: true, round: 3 })]); await mount(<WorkerDashboard />); expect(button('Send another price')).toBeNull(); unmount()
-    h.off.getWorkerOffers.mockResolvedValue([]); await mount(<WorkerDashboard />); expect(text()).not.toContain('Price offers')
-  })
-  it('a confirmed job asks the worker to rate the client', async () => {
-    h.req.getWorkerClaims.mockResolvedValue(page([claim({ status: 'confirmed', clientAgreed: true, finalCents: 5000 })])); await mount(<WorkerDashboard />); expect(text()).toContain('RATE CLIENT c1 BY w1'); unmount()
-    h.req.getWorkerClaims.mockResolvedValue(page([claim({ status: 'accepted', clientAgreed: true })])); await mount(<WorkerDashboard />); expect(text()).not.toContain('RATE CLIENT')
-  })
 })

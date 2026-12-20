@@ -4,17 +4,17 @@ import PageHeader from '../components/PageHeader'
 import { btn } from '../components/ui'
 
 const STEPS: [string, string][] = [
-  ['Clients post a request', 'The service, the city, the request details and photos, the exact place on a map, and the date and time they want it done.'],
+  ['Clients post a request', 'The service, the city, the job details and photos, the exact place on a map, and the date and time they want it done.'],
   ['Workers get notified', 'Workers who offer that service and cover that city (around their location or in the cities they chose) see the request and can accept it with a price, or decline it.'],
   ['You agree on the work', 'When a worker accepts with a price, you review it and agree in the app. Only then is your exact address shared with that worker. There are no phone calls or messages to arrange: everything stays inside the app.'],
-  ['Done and rated', 'The worker comes at the time you chose and marks the service as done, and you confirm it. If the worker does not show up, you can report it and another worker can take the service. Confirmed services appear in both dashboards, and you can rate the worker.'],
-  ['Pay directly', `Payment is handled directly between you and the worker. ${brand.name} never handles service payments.`],
+  ['Done and rated', 'The worker comes at the time you chose and marks the service as done, and you confirm it. If the worker does not show up, you can report it and another worker can take the job. Confirmed jobs appear in both dashboards, and you can rate the worker.'],
+  ['Pay directly', `Payment is handled directly between you and the worker. ${brand.name} never handles job payments.`],
 ]
 
 export default function HowItWorks() {
   return (
     <article className="max-w-4xl space-y-8">
-      <PageHeader eyebrow="How it works" title={`How ${brand.name} works`} sub="From a posted request to a finished service, in five steps." />
+      <PageHeader eyebrow="How it works" title={`How ${brand.name} works`} sub="From a posted request to a finished job, in five steps." />
       <ol className="hn-tl">
         {STEPS.map(([t, d], i) => (
           <li key={t} className="hn-in" style={{ ['--i' as string]: i }}>

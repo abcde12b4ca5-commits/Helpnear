@@ -6,7 +6,6 @@ import { findBlockedKeyword, getAppConfig, getCategories } from '../lib/catalog'
 import { CELL_PRECISION, encodeGeohash, haversineMiles, loadCities, nearestArea, placeForPin } from '../lib/geo'
 import { firstContactProblem } from '../lib/contactGuard'
 import { MAX_PHOTOS, compressImage } from '../lib/photos'
-import { dollarsToCents } from '../lib/money'
 import PlaceSelect from '../components/PlaceSelect'
 import WhenPicker, { whenWords } from '../components/WhenPicker'
 import { AreaSelect, useAreas } from '../components/AreaSelect'
@@ -28,10 +27,8 @@ const isPermissionDenied = (e: unknown) => typeof e === 'object' && e !== null &
 const MAX_POSITIONS = 5 // keep in sync with firestore.rules (request ids groupId-0 .. groupId-4)
 const MAX_TOTAL_WORKERS = 10
 
-interface Position { key: number; categoryId: string; workersNeeded: number; title: string; description: string; images: string[]; price: string }
-const blankPosition = (key: number): Position => ({ key, categoryId: '', workersNeeded: 1, title: '', description: '', images: [], price: '' })
-/** The price a position offers per worker, in cents, or null when it is empty or not a valid amount from $1 to $10,000. */
-const offerOf = (p: Position): number | null => { const c = dollarsToCents(p.price); return c != null && c >= 100 ? c : null }
+interface Position { key: number; categoryId: string; workersNeeded: number; title: string; description: string; images: string[] }
+const blankPosition = (key: number): Position => ({ key, categoryId: '', workersNeeded: 1, title: '', description: '', images: [] })
 
 const urgencyFor = (when: Date): Urgency => { const h = (when.getTime() - Date.now()) / 3_600_000; return h <= 24 ? 'asap' : h <= 168 ? 'this_week' : 'flexible' }
 
@@ -55,6 +52,7 @@ export default function NewRequest() {
   const [addressDetails, setAddressDetails] = useState('')
   const [landmark, setLandmark] = useState('')
   const [locating, setLocating] = useState(false)
+  const [budget, setBudget] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -121,7 +119,7 @@ export default function NewRequest() {
     if (haversineMiles(place.lat, place.lng, pin.lat, pin.lng) > MAX_PIN_MILES) { setError(`The pin is too far from ${place.city}. Move it to your home, or choose the right city.`); return }
     if (addressDetails.trim().length < 10) { setError('Write the address details (street, building, floor, gate or apartment).'); return }
     if (landmark.trim() && landmark.trim().length < 3) { setError('Please write a little more in the "how to find you" box, or leave it empty.'); return }
-    const contactProblem = firstContactProblem({ 'Address details': addressDetails, Landmark: landmark, ...Object.fromEntries(positions.flatMap((p, i) => [[`Title ${i + 1}`, p.title], [`Details ${i + 1}`, p.description]])) })
+    const contactProblem = firstContactProblem({ 'Address details': addressDetails, Landmark: landmark, Budget: budget, ...Object.fromEntries(positions.flatMap((p, i) => [[`Title ${i + 1}`, p.title], [`Details ${i + 1}`, p.description]])) })
     if (contactProblem) { setError(contactProblem); return }
     if (total > MAX_TOTAL_WORKERS) { setError(`You can ask for at most ${MAX_TOTAL_WORKERS} workers in one post.`); return }
     for (const [i, p] of positions.entries()) {
@@ -132,21 +130,16 @@ export default function NewRequest() {
       const blocked = findBlockedKeyword(`${p.title} ${p.description}`, c.blockedKeywords)
       if (blocked) { setError(`${label}this request mentions "${blocked}", which is not part of this service. If it has its own service in the list, choose that one instead.`); return }
     }
-    for (const [i, p] of positions.entries()) {
-      const label = positions.length > 1 ? `Worker group ${i + 1}: ` : ''
-      if (offerOf(p) == null) { setError(`${label}enter the price you will pay per worker, in dollars (from $1 to $10,000), for example 120 or 120.50.`); return }
-      if (p.images.length < 1) { setError(`${label}add at least one photo of the service. It helps workers see exactly what is needed.`); return }
-    }
     setBusy(true); setError(null)
     try {
       const wait = await getPostCooldownSeconds(user.uid)
       if (wait > 0) { setError(`Please wait ${wait} more second${wait === 1 ? '' : 's'} before posting again.`); return }
       await createRequests({
         clientId: user.uid, zip: place.zip, city: place.city, state: place.state, lat: place.lat, lng: place.lng,
-        cell: encodeGeohash(place.lat, place.lng, CELL_PRECISION), area: chosenArea ?? '', urgency: urgencyFor(at),
+        cell: encodeGeohash(place.lat, place.lng, CELL_PRECISION), area: chosenArea ?? '', urgency: urgencyFor(at), budgetRange: budget.trim(),
         scheduledAt: at,
         location: { addressDetails: addressDetails.trim(), landmark: landmark.trim(), pinLat: pin.lat, pinLng: pin.lng },
-        positions: positions.map((p) => ({ categoryId: p.categoryId, categoryName: catOf(p.categoryId)?.name ?? '', workersNeeded: p.workersNeeded, title: p.title.trim(), description: p.description.trim(), images: p.images, offerCents: offerOf(p) ?? 0 })),
+        positions: positions.map((p) => ({ categoryId: p.categoryId, categoryName: catOf(p.categoryId)?.name ?? '', workersNeeded: p.workersNeeded, title: p.title.trim(), description: p.description.trim(), images: p.images })),
       })
       nav('/my-requests')
     } catch (err) {
@@ -168,8 +161,6 @@ export default function NewRequest() {
     if (!p.categoryId) missing.push(`${pre}service`)
     if (p.title.trim().length < 5) missing.push(`${pre}title (5+ characters)`)
     if (p.description.trim().length < 20) missing.push(`${pre}details (${p.description.trim().length}/20 characters)`)
-    if (offerOf(p) == null) missing.push(`${pre}price`)
-    if (p.images.length < 1) missing.push(`${pre}a photo`)
   })
   if (areaList.length > 0 && chosenArea === null) missing.push('your area')
   if (!when) missing.push('date and time')
@@ -192,8 +183,8 @@ export default function NewRequest() {
       <section aria-labelledby="who" className="space-y-3">
         <h2 id="who" className="text-2xl">Who do you need?</h2>
         <p className="text-sm text-mu">
-          Need two people for the same service? Set the number of workers to 2 on one group. Need different services done (for example a cleaner and a painter)? Add another group.
-          You set the price you will pay per worker. A worker can accept it in one tap, or suggest a different price that you can accept, change or decline. Up to {MAX_POSITIONS} groups and {MAX_TOTAL_WORKERS} workers in total.
+          Need two people for the same job? Set the number of workers to 2 on one group. Need different jobs done (for example a cleaner and a painter)? Add another group.
+          Workers accept with a price and you agree the price and the work with each worker before they start. Up to {MAX_POSITIONS} groups and {MAX_TOTAL_WORKERS} workers in total.
         </p>
         {positions.map((p, i) => {
           const c = catOf(p.categoryId)
@@ -208,7 +199,7 @@ export default function NewRequest() {
               </div>
               {c && <p className="rounded-xl bg-bg p-3 text-xs text-mu">Allowed: {c.allowedServices.join('; ')}.{c.notes ? ` ${c.notes}` : ''} {c.riskLevel === 'low' ? ' Work that needs a license (electrical, plumbing, HVAC, gas) is not part of this service.' : ' Check any license your state requires before you hire.'}</p>}
               {c && off(p) && place && <p role="alert" className="text-sm text-danger-tx">{c.name} is not available in {place.state} yet.</p>}
-              <Field label="How many workers for this request?" htmlFor={`wn-${p.key}`}>
+              <Field label="How many workers for this job?" htmlFor={`wn-${p.key}`}>
                 <select id={`wn-${p.key}`} className={`${input} max-w-[8rem]`} value={p.workersNeeded} onChange={(e) => patch(p.key, { workersNeeded: Number(e.target.value) })}>
                   {Array.from({ length: maxWorkers }, (_, n) => n + 1).map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
@@ -217,18 +208,13 @@ export default function NewRequest() {
               <Field label="Everything the worker needs to do" htmlFor={`d-${p.key}`} hint="Be specific: what, how big, tools or materials, anything tricky (pets, gate, parking). At least 20 characters. No phone numbers, emails or links: everything is arranged inside Helpnear.">
                 <textarea id={`d-${p.key}`} required minLength={20} maxLength={2000} rows={6} className={input} value={p.description} onChange={(e) => patch(p.key, { description: e.target.value })} />
               </Field>
-              <div className="max-w-xs">
-                <Field label={p.workersNeeded > 1 ? 'Your price per worker (USD)' : 'Your price (USD)'} htmlFor={`pr-${p.key}`} hint="Required. Workers see it before they accept. Accepting means they agree to this price.">
-                  <input id={`pr-${p.key}`} required inputMode="decimal" placeholder="e.g. 120" maxLength={9} className={input} value={p.price} onChange={(e) => patch(p.key, { price: e.target.value })} />
-                </Field>
-              </div>
               <div>
-                <p className="mb-1.5 text-sm font-semibold">Photos (required, 1 to {MAX_PHOTOS})</p>
+                <p className="mb-1.5 text-sm font-semibold">Photos (optional, up to {MAX_PHOTOS})</p>
                 <p className="mb-2 text-xs text-mu">A picture helps workers give an accurate price. Do not include a house number, a face or a license plate.</p>
                 <div className="flex flex-wrap items-center gap-3">
                   {p.images.map((src, n) => (
                     <div key={n} className="relative">
-                      <img src={src} alt={`Photo of the request ${n + 1}`} width={96} height={96} className="h-24 w-24 rounded-xl border border-ln object-cover" />
+                      <img src={src} alt={`Job photo ${n + 1}`} width={96} height={96} className="h-24 w-24 rounded-xl border border-ln object-cover" />
                       <button type="button" className="absolute -right-2 -top-2 rounded-full border border-ln bg-sf px-2 text-sm" aria-label={`Remove photo ${n + 1}`} onClick={() => patch(p.key, { images: p.images.filter((_, j) => j !== n) })}>×</button>
                     </div>
                   ))}
@@ -277,6 +263,7 @@ export default function NewRequest() {
           <input id="landmark" minLength={3} maxLength={150} className={input} value={landmark} onChange={(e) => setLandmark(e.target.value)} />
         </Field>
       </section>
+      <div className="max-w-xs"><Field label="Budget (optional)" htmlFor="budget"><input id="budget" maxLength={40} placeholder="e.g. $100-$150" className={input} value={budget} onChange={(e) => setBudget(e.target.value)} /></Field></div>
       {missing.length > 0 && <p role="status" className="max-w-xl rounded-xl bg-bg p-3 text-sm text-mu"><b>Still needed to post:</b> {missing.join(' · ')}</p>}
       <div ref={errRef}><ErrorBox message={error} /></div>
       <button className={`${btn} hn-btn-lg`} disabled={busy}>{busy ? 'Posting...' : positions.length > 1 ? `Post ${positions.length} worker groups` : 'Post request'}</button>

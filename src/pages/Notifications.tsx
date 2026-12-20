@@ -33,7 +33,7 @@ export default function Notifications() {
   if (!items) return <Spinner />
   return (
     <div className="max-w-2xl space-y-4">
-      <PageHeader title="Notifications" sub="Updates about your requests, services and messages." />
+      <PageHeader title="Notifications" sub="Updates about your requests, jobs and messages." />
       <ErrorBox message={error} />
       {status === 'ask' && (
         <p className="text-sm">

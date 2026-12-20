@@ -2,22 +2,19 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { EMULATORS, markVerified, signIn, signUp, uniqueEmail, verifyEmail } from './helpers'
 
 // The most important path on the site, with real users in a real browser, on the Firebase emulators:
-// sign up -> verify e-mail -> post a request with a price and a photo -> a worker accepts at that price (the deal is made at once) -> worker marks done -> client confirms -> sign out -> sign in.
+// sign up -> verify e-mail -> post a request -> a worker accepts with a price -> client agrees -> worker marks done -> client confirms -> sign out -> sign in.
 // Needs the emulators (npm run test:e2e). Nothing here touches production.
 test.skip(!EMULATORS, 'Needs the Firebase emulators: run `npm run test:e2e`')
 test.describe.configure({ mode: 'serial' })
 
 const ZIP = '77002' // Houston, TX
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') // a 1x1 picture
-const post = async (page: Page, o: { service: string; title: string; details: string; phone?: string; price?: string }) => {
+const post = async (page: Page, o: { service: string; title: string; details: string; phone?: string }) => {
   await page.goto('/post')
   await page.locator('#zip').fill(ZIP)
   await expect(page.getByText('✓ Houston, TX')).toBeVisible()
   await page.getByRole('group', { name: 'Service' }).getByRole('button', { name: o.service, exact: true }).click()
   await page.locator('#t-1').fill(o.title)
   await page.locator('#d-1').fill(o.details)
-  await page.locator('#pr-1').fill(o.price ?? '150')
-  await page.locator('input[type="file"]').first().setInputFiles({ name: 'job.png', mimeType: 'image/png', buffer: PNG })
   await page.locator('#phone').fill(o.phone ?? '5551234567')
   await page.getByRole('button', { name: 'Post request' }).click()
 }
@@ -60,20 +57,24 @@ test.describe('the main job: from posting to a confirmed service', () => {
     await expect(client.page.getByText(title)).toBeVisible()
   })
 
-  test('the matching worker sees the client\'s price in the feed and accepts it in one tap: the deal is made at once', async () => {
+  test('the matching worker sees it in the feed and accepts with a price', async () => {
     await verifyEmail(worker.email)
     await worker.page.goto('/feed')
     await markVerified(worker.page)
     await worker.page.getByRole('button', { name: new RegExp(title) }).click()
-    await expect(worker.page.getByText(/Client's price: \$150\.00/)).toBeVisible()
-    await worker.page.getByRole('button', { name: 'Accept request' }).click()
-    await expect(worker.page.getByText('You accepted this.')).toBeVisible()
+    await worker.page.getByRole('button', { name: 'Accept', exact: true }).click()
+    await worker.page.getByLabel('Your price (USD)').fill('150')
+    await worker.page.getByLabel('What the price includes').fill('Two hours of deep cleaning')
+    await worker.page.getByRole('button', { name: 'Accept this request' }).click()
     await worker.page.goto('/dashboard')
     await expect(worker.page.getByRole('heading', { name: title })).toBeVisible()
+    await expect(worker.page.getByText('Waiting for the client to agree to your price.')).toBeVisible()
   })
 
-  test('the client sees the worker, with the price already agreed', async () => {
+  test('the client sees the worker and the price, and agrees', async () => {
     await client.page.goto('/my-requests')
+    await expect(client.page.getByText('Accepted by worker. Review the price and agree to start.')).toBeVisible()
+    await client.page.getByRole('button', { name: 'Agree to price and work' }).click()
     await expect(client.page.getByText('Price agreed. Work in progress.')).toBeVisible()
   })
 
@@ -99,6 +100,8 @@ test.describe('the main job: from posting to a confirmed service', () => {
   test('both sides received in-app notifications', async () => {
     await client.page.goto('/notifications')
     await expect(client.page.getByText(/accepted your request/)).toBeVisible()
+    await worker.page.goto('/notifications')
+    await expect(worker.page.getByText(/Price agreed for/)).toBeVisible()
   })
 
   test('the client signs out, is locked out of private pages, then signs back in', async () => {

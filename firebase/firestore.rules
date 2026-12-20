@@ -207,7 +207,6 @@ service cloud.firestore {
         resource.data.clientId == uid()
         || (verified() && resource.data.status == 'open' && exists(/databases/$(database)/documents/workers/$(request.auth.uid)))
         || exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
-        || exists(/databases/$(database)/documents/offers/$(requestId + '_' + request.auth.uid)) // a worker who sent a price sees that the request was taken
         || isAdmin());
       allow list: if signedIn() && (
         resource.data.clientId == uid()
@@ -218,14 +217,13 @@ service cloud.firestore {
       // and the long request.resource.data.x paths plus the plans check were too close to that limit.
       function validNewRequest(d, c) {
         return d.clientId == uid()
-        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','area','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','offerCents','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
+        && allKeys(['clientId','categoryId','categoryName','zip','city','state','lat','lng','cell','area','workersNeeded','groupId','groupSize','title','description','urgency','budgetRange','status','claimsCount','matchKey','createdAt','scheduledAt','expiresAt','promoted'])
         && str(d.categoryId, 1, 60)
         && str(d.categoryName, 1, 80) && noContact(d.categoryName)
         && str(d.title, 5, 100) && noContact(d.title)
         && str(d.description, 20, 2000) && noContact(d.description)
         && d.urgency in ['asap', 'this_week', 'flexible']
         && str(d.budgetRange, 0, 40) && noContact(d.budgetRange) // shown to every worker in the feed: must not carry a phone number
-        && d.offerCents is int && d.offerCents >= 100 && d.offerCents <= 1000000 // the client's price per worker ($1 to $10,000): a worker can accept at exactly this price
         && str(d.zip, 5, 5) && d.zip.matches('^[0-9]{5}$')
         && str(d.city, 1, 80) && str(d.state, 2, 2)
         && d.lat is number && d.lat >= -90 && d.lat <= 90
@@ -290,19 +288,6 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid))
         && existsAfter(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.auth.uid));
 
-      // the client agrees to a worker's price (negotiation): the deal is made at once, counter +1 together with the new claim doc (same transaction); lastWorkerId names that worker
-      allow update: if verified() && uid() == resource.data.clientId
-        && changed().hasOnly(['claimsCount', 'status', 'lastWorkerId'])
-        && request.resource.data.lastWorkerId is string
-        && request.resource.data.claimsCount == resource.data.claimsCount + 1
-        && request.resource.data.claimsCount <= resource.data.workersNeeded
-        && request.resource.data.status == (request.resource.data.claimsCount >= resource.data.workersNeeded ? 'filled' : 'open')
-        && resource.data.status == 'open'
-        && resource.data.expiresAt > request.time
-        && !exists(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.resource.data.lastWorkerId))
-        && existsAfter(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.resource.data.lastWorkerId))
-        && getAfter(/databases/$(database)/documents/requests/$(requestId)/claims/$(request.resource.data.lastWorkerId)).data.clientId == uid();
-
       // a worker is released (cancelled by the worker or the client): counter -1 in the same transaction as the claim's cancellation
       allow update: if verified()
         && changed().hasOnly(['claimsCount', 'status', 'lastWorkerId'])
@@ -359,23 +344,11 @@ service cloud.firestore {
       match /claims/{workerId} {
         function parentReq() { return get(/databases/$(database)/documents/requests/$(requestId)).data; }
         function validCents(v) { return v is int && v >= 0 && v <= 1000000; }
-        function offerPath() { return /databases/$(database)/documents/offers/$(requestId + '_' + workerId); }
-        // the worker takes the job at the price the client is fine with, and the offer is marked agreed in the same transaction
-        function dealFromOffer() {
-          return get(offerPath()).data.status == 'open' && get(offerPath()).data.clientOk == true
-            && get(offerPath()).data.priceCents == request.resource.data.quotedCents
-            && getAfter(offerPath()).data.status == 'agreed';
-        }
-        // the client cancels within the grace window (Admin > Settings, default 30 minutes) after a deal that was made without pressing agree: no late-cancel strike
-        function inGrace() {
-          return uid() == resource.data.clientId && resource.data.get('agreedAt', null) != null
-            && request.time < resource.data.agreedAt + duration.value(get(/databases/$(database)/documents/config/app).data.get('clientCancelGraceMinutes', 30), 'm');
-        }
 
         // accept: price + scope note, one claim per worker per request
         allow create: if verified() && uid() == workerId
           && request.resource.data.keys().hasAll(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted', 'scheduledAt', 'agreedAt'])
+          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted', 'scheduledAt'])
           // plans: while plans are on, every accepted job is counted for the worker and the client in this same transaction (see match /billing)
           && request.resource.data.get('billCounted', false) == get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false)
           && (request.resource.data.get('billCounted', false) != true || (
@@ -390,11 +363,7 @@ service cloud.firestore {
           && str(request.resource.data.workerName, 1, 60) && noContact(request.resource.data.workerName)
           && (!('scheduledAt' in request.resource.data) || request.resource.data.scheduledAt == parentReq().scheduledAt)
           && request.resource.data.status == 'accepted'
-          // Normally the client still has to agree (clientAgreed false, no agreedAt). The deal is made at once in two cases only:
-          // the worker accepts exactly the price the client posted, or a negotiation ended in a deal (the offer document is closed in this same transaction).
-          && ((request.resource.data.clientAgreed == false && !('agreedAt' in request.resource.data))
-              || (request.resource.data.clientAgreed == true && request.resource.data.agreedAt == request.time
-                  && (request.resource.data.quotedCents == parentReq().get('offerCents', -1) || dealFromOffer())))
+          && request.resource.data.clientAgreed == false
           && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
           && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note)
           && request.resource.data.createdAt == request.time
@@ -406,37 +375,6 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.isListed == true
           && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.categories.hasAny([parentReq().categoryId])
           && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.matchKeys.hasAny([parentReq().matchKey]);
-
-        // the client agrees to the price the worker sent (negotiation): the claim is created by the client with the deal already made, at that exact price,
-        // while the offer is closed in the same transaction. Plans: counted for the worker (only below their limit) and for the client, like any other accept.
-        allow create: if verified() && uid() == parentReq().clientId && uid() != workerId
-          && request.resource.data.keys().hasAll(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'agreedAt'])
-          && request.resource.data.keys().hasOnly(['workerId', 'requestId', 'clientId', 'categoryId', 'categoryName', 'title', 'workerName', 'status', 'clientAgreed', 'quotedCents', 'note', 'createdAt', 'billCounted', 'scheduledAt', 'agreedAt'])
-          && request.resource.data.get('billCounted', false) == get(/databases/$(database)/documents/config/app).data.get('feesEnabled', false)
-          && (request.resource.data.get('billCounted', false) != true || (
-                getAfter(/databases/$(database)/documents/billing/$(workerId)).data.wKey == 'a:' + requestId + ':' + workerId
-                && getAfter(/databases/$(database)/documents/billing/$(uid())).data.cKey == 'a:' + requestId + ':' + workerId))
-          && request.resource.data.workerId == workerId
-          && request.resource.data.requestId == requestId
-          && request.resource.data.clientId == uid()
-          && request.resource.data.categoryId == parentReq().categoryId
-          && request.resource.data.categoryName == parentReq().categoryName
-          && request.resource.data.title == parentReq().title
-          && request.resource.data.workerName == get(offerPath()).data.workerName
-          && (!('scheduledAt' in request.resource.data) || request.resource.data.scheduledAt == parentReq().scheduledAt)
-          && request.resource.data.status == 'accepted'
-          && request.resource.data.clientAgreed == true && request.resource.data.agreedAt == request.time
-          && request.resource.data.quotedCents == get(offerPath()).data.priceCents && request.resource.data.quotedCents > 0
-          && get(offerPath()).data.status == 'open' && get(offerPath()).data.lastBy == 'worker'
-          && getAfter(offerPath()).data.status == 'agreed'
-          && request.resource.data.note == get(offerPath()).data.note
-          && request.resource.data.createdAt == request.time
-          && parentReq().status == 'open'
-          && parentReq().expiresAt > request.time
-          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount + 1
-          && get(/databases/$(database)/documents/users/$(workerId)).data.status == 'active'
-          && !(get(/databases/$(database)/documents/users/$(workerId)).data.get('frozenUntil', request.time) > request.time)
-          && get(/databases/$(database)/documents/workers/$(workerId)).data.isListed == true;
 
         allow get, list: if signedIn() && (
           uid() == workerId
@@ -500,13 +438,13 @@ service cloud.firestore {
           && str(request.resource.data.disputeReason, 5, 500) && noContact(request.resource.data.disputeReason)
           && request.resource.data.disputedAt == request.time;
         // either side cancels before it is done; the request counter must drop by one in the same transaction.
-        // cancelWasLate records whether the client had already agreed, unless the client cancels inside the grace window (the scheduled worker turns late cancellations into strikes).
+        // cancelWasLate records whether the client had already agreed (the scheduled worker turns late cancellations into strikes).
         allow update: if verified() && (uid() == resource.data.workerId || uid() == resource.data.clientId)
           && resource.data.status == 'accepted'
           && changed().hasOnly(['status', 'cancelledBy', 'cancelReason', 'cancelledAt', 'cancelWasLate'])
           && request.resource.data.status == 'cancelled'
           && request.resource.data.cancelledBy == (uid() == resource.data.workerId ? 'worker' : 'client')
-          && request.resource.data.cancelWasLate == (resource.data.clientAgreed && !inGrace())
+          && request.resource.data.cancelWasLate == resource.data.clientAgreed
           && str(request.resource.data.cancelReason, 3, 200) && noContact(request.resource.data.cancelReason)
           && request.resource.data.cancelledAt == request.time
           && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.claimsCount == parentReq().claimsCount - 1
@@ -630,37 +568,6 @@ service cloud.firestore {
         && getAfter(claimAt(request.resource.data.cKey.split(':')[1], uid())).data.clientId == userId
         && request.resource.data.cCount == resource.data.cCount + 1;
 
-      // 'a:requestId:workerId': this transaction creates that counted claim and its CLIENT is the one writing (a deal made by the client after a negotiation)
-      function isAcceptByClient(k) {
-        return k.size() == 3 && k[0] == 'a'
-          && !exists(claimAt(k[1], k[2])) && existsAfter(claimAt(k[1], k[2]))
-          && getAfter(claimAt(k[1], k[2])).data.clientId == uid()
-          && getAfter(claimAt(k[1], k[2])).data.get('billCounted', false) == true
-          && cfg().get('feesEnabled', false) == true;
-      }
-      // the worker's counter, written by the client who makes the deal: +1, but only while the worker is below their limit (the pause)
-      allow create: if verified() && uid() != userId
-        && allKeys(['wCount', 'wBought', 'wKey', 'cCount', 'cBought', 'cKey'])
-        && request.resource.data.wCount == 1 && request.resource.data.wBought == 0 && request.resource.data.cCount == 0 && request.resource.data.cBought == 0 && request.resource.data.cKey == ''
-        && cfg().get('freeJobsWorker', 10) >= 1
-        && isAcceptByClient(request.resource.data.wKey.split(':'))
-        && request.resource.data.wKey.split(':')[2] == userId;
-      allow update: if verified() && uid() != userId
-        && changed().hasOnly(['wCount', 'wKey'])
-        && isAcceptByClient(request.resource.data.wKey.split(':'))
-        && request.resource.data.wKey.split(':')[2] == userId
-        && resource.data.wCount < cfg().get('freeJobsWorker', 10) + resource.data.wBought
-        && request.resource.data.wCount == resource.data.wCount + 1;
-      // the client's own counter, written by that client in the same transaction: +1 (no pause here)
-      allow create: if verified() && uid() == userId
-        && allKeys(['wCount', 'wBought', 'wKey', 'cCount', 'cBought', 'cKey'])
-        && request.resource.data.cCount == 1 && request.resource.data.cBought == 0 && request.resource.data.wCount == 0 && request.resource.data.wBought == 0 && request.resource.data.wKey == ''
-        && isAcceptByClient(request.resource.data.cKey.split(':'));
-      allow update: if verified() && uid() == userId
-        && changed().hasOnly(['cCount', 'cKey'])
-        && isAcceptByClient(request.resource.data.cKey.split(':'))
-        && request.resource.data.cCount == resource.data.cCount + 1;
-
       // a cancelled job leaves the counters (never below zero)
       allow update: if verified()
         && changed().hasOnly(['wCount', 'wKey'])
@@ -716,17 +623,11 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow get, list: if signedIn();
       allow create: if verified()
-        && request.resource.data.keys().hasAll(['requestId', 'workerId', 'clientId', 'rating', 'text', 'createdAt'])
-        && request.resource.data.keys().hasOnly(['requestId', 'workerId', 'clientId', 'rating', 'punctuality', 'quality', 'text', 'createdAt'])
+        && allKeys(['requestId', 'workerId', 'clientId', 'rating', 'text', 'createdAt'])
         && reviewId == request.resource.data.requestId + '_' + request.resource.data.workerId
         && request.resource.data.clientId == uid()
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
-        // new reviews carry both criteria (punctuality = keeping the appointment time, quality = the work); older ones have neither
-        && (('punctuality' in request.resource.data) == ('quality' in request.resource.data))
-        && (!('punctuality' in request.resource.data) || (
-              request.resource.data.punctuality is int && request.resource.data.punctuality >= 1 && request.resource.data.punctuality <= 5
-              && request.resource.data.quality is int && request.resource.data.quality >= 1 && request.resource.data.quality <= 5))
         && str(request.resource.data.text, 0, 500) && noContact(request.resource.data.text)
         && request.resource.data.createdAt == request.time
         && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
@@ -735,109 +636,12 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ---------- worker reviews the client: was the request and its details clear? One per confirmed job, written by the worker of that job ----------
-    match /clientReviews/{reviewId} {
-      allow get, list: if signedIn();
-      allow create: if verified()
-        && allKeys(['requestId', 'workerId', 'clientId', 'clarity', 'text', 'createdAt'])
-        && reviewId == request.resource.data.requestId + '_' + request.resource.data.workerId
-        && request.resource.data.workerId == uid()
-        && request.resource.data.clarity is int
-        && request.resource.data.clarity >= 1 && request.resource.data.clarity <= 5
-        && str(request.resource.data.text, 0, 500) && noContact(request.resource.data.text)
-        && request.resource.data.createdAt == request.time
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(uid())).data.status == 'confirmed'
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(uid())).data.clientId == request.resource.data.clientId;
-      allow update, delete: if false;
-    }
-
-    // ---------- price negotiation (docs/offers-and-ratings.md) ----------
-    // A worker who wants another price than the client posted sends an offer. It does NOT hold a worker slot (another worker can still accept the posted price).
-    // The prices go back and forth at most 3 times. When the client is fine with the latest price, the worker makes the deal: that creates the claim (price agreed,
-    // address shared) and closes the offer in one transaction, so it uses the same slot and plan counters as any other accept.
-    match /offers/{offerId} {
-      function okCents(v) { return v is int && v >= 100 && v <= 1000000; }
-      function mine(d) { return d.workerId == uid() || d.clientId == uid() || isAdmin(); }
-      // a missing document may be read by anyone signed in (the app checks whether you already sent a price); nothing is revealed by that
-      allow get: if signedIn() && (resource == null || mine(resource.data));
-      allow list: if signedIn() && mine(resource.data);
-
-      // the worker sends the first price
-      allow create: if verified()
-        && allKeys(['requestId', 'workerId', 'clientId', 'workerName', 'title', 'priceCents', 'note', 'lastBy', 'clientOk', 'round', 'status', 'createdAt', 'updatedAt'])
-        && request.resource.data.workerId == uid()
-        && offerId == request.resource.data.requestId + '_' + uid()
-        && str(request.resource.data.workerName, 1, 60) && noContact(request.resource.data.workerName)
-        && okCents(request.resource.data.priceCents)
-        && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note)
-        && request.resource.data.lastBy == 'worker' && request.resource.data.clientOk == false
-        && request.resource.data.round == 1 && request.resource.data.status == 'open'
-        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == request.resource.data.clientId
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.title == request.resource.data.title
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.status == 'open'
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.expiresAt > request.time
-        && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.get('offerCents', 0) >= 100
-        && !exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(uid()))
-        && get(/databases/$(database)/documents/users/$(uid())).data.status == 'active'
-        && !(get(/databases/$(database)/documents/users/$(uid())).data.get('frozenUntil', request.time) > request.time)
-        && get(/databases/$(database)/documents/workers/$(uid())).data.isListed == true
-        && get(/databases/$(database)/documents/workers/$(uid())).data.categories.hasAny([get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.categoryId])
-        && get(/databases/$(database)/documents/workers/$(uid())).data.matchKeys.hasAny([get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.matchKey]);
-
-      // Once the request is taken (filled), closed or expired, nothing can be negotiated any more: only closing the offer is still possible.
-      function requestOpen() {
-        return get(/databases/$(database)/documents/requests/$(resource.data.requestId)).data.status == 'open'
-          && get(/databases/$(database)/documents/requests/$(resource.data.requestId)).data.expiresAt > request.time;
-      }
-
-      // the client answers the worker's price: a price of their own, agree to it (the deal is made, see below), or decline
-      allow update: if verified() && uid() == resource.data.clientId
-        && resource.data.status == 'open' && resource.data.lastBy == 'worker'
-        && request.resource.data.updatedAt == request.time
-        && (
-          (changed().hasOnly(['priceCents', 'note', 'lastBy', 'clientOk', 'round', 'updatedAt'])
-            && requestOpen()
-            && okCents(request.resource.data.priceCents)
-            && request.resource.data.lastBy == 'client' && request.resource.data.clientOk == true
-            && request.resource.data.round == resource.data.round + 1 && request.resource.data.round <= 3
-            && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note))
-          || (changed().hasOnly(['clientOk', 'updatedAt']) && request.resource.data.clientOk == true && requestOpen())
-          || (changed().hasOnly(['status', 'updatedAt']) && request.resource.data.status == 'declined')
-          // the deal: the claim is created by the client in this same transaction, at exactly this price (the claim and request rules check the rest)
-          || (changed().hasOnly(['status', 'updatedAt']) && request.resource.data.status == 'agreed'
-              && existsAfter(/databases/$(database)/documents/requests/$(resource.data.requestId)/claims/$(resource.data.workerId))
-              && getAfter(/databases/$(database)/documents/requests/$(resource.data.requestId)/claims/$(resource.data.workerId)).data.quotedCents == resource.data.priceCents
-              && getAfter(/databases/$(database)/documents/requests/$(resource.data.requestId)/claims/$(resource.data.workerId)).data.clientAgreed == true)
-        );
-
-      // the worker answers the client's price: a price of their own, withdraw, or make the deal (only when the client is fine with the price)
-      allow update: if verified() && uid() == resource.data.workerId
-        && resource.data.status == 'open'
-        && request.resource.data.updatedAt == request.time
-        && (
-          (resource.data.lastBy == 'client'
-            && changed().hasOnly(['priceCents', 'note', 'lastBy', 'clientOk', 'round', 'updatedAt'])
-            && requestOpen()
-            && okCents(request.resource.data.priceCents)
-            && request.resource.data.lastBy == 'worker' && request.resource.data.clientOk == false
-            && request.resource.data.round == resource.data.round + 1 && request.resource.data.round <= 3
-            && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note))
-          || (changed().hasOnly(['status', 'updatedAt']) && request.resource.data.status == 'withdrawn')
-          || (changed().hasOnly(['status', 'updatedAt']) && request.resource.data.status == 'agreed' && resource.data.clientOk == true
-              && existsAfter(/databases/$(database)/documents/requests/$(resource.data.requestId)/claims/$(uid()))
-              && getAfter(/databases/$(database)/documents/requests/$(resource.data.requestId)/claims/$(uid())).data.quotedCents == resource.data.priceCents
-              && getAfter(/databases/$(database)/documents/requests/$(resource.data.requestId)/claims/$(uid())).data.clientAgreed == true)
-        );
-      allow delete: if false;
-    }
-
     // ---------- in-app notifications (written best-effort by the other side right after a change to a claim) ----------
     match /notifications/{userId}/items/{notifId} {
       allow get, list: if signedIn() && uid() == userId;
       allow create: if verified()
         && allKeys(['type', 'requestId', 'fromId', 'message', 'read', 'createdAt'])
-        && request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed', 'offer', 'offer_reply', 'client_reviewed']
+        && request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed']
         && request.resource.data.fromId == uid()
         && request.resource.data.read == false
         && str(request.resource.data.message, 1, 140) && noContact(request.resource.data.message) // free text shown to the other side: same contact guard as every other text
@@ -845,21 +649,13 @@ service cloud.firestore {
         && notifId.matches(request.resource.data.requestId + '_.*')
         && (
           // worker -> client
-          (request.resource.data.type in ['claim', 'done', 'cancelled_by_worker', 'client_reviewed']
+          (request.resource.data.type in ['claim', 'done', 'cancelled_by_worker']
             && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == userId
             && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(request.auth.uid)))
-          // worker -> client: a different price (negotiation, no claim yet)
-          || (request.resource.data.type == 'offer'
-            && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == userId
-            && exists(/databases/$(database)/documents/offers/$(request.resource.data.requestId + '_' + request.auth.uid)))
           // client -> worker
           || (request.resource.data.type in ['agreed', 'confirmed', 'reopened', 'cancelled_by_client', 'reviewed']
             && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
             && exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)/claims/$(userId)))
-          // client -> worker: an answer to the worker's price (counter, agreed or declined)
-          || (request.resource.data.type == 'offer_reply'
-            && get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.clientId == uid()
-            && exists(/databases/$(database)/documents/offers/$(request.resource.data.requestId + '_' + userId)))
         );
       allow update: if signedIn() && uid() == userId
         && changed().hasOnly(['read']) && request.resource.data.read == true;

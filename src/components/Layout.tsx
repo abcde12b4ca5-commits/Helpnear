@@ -111,7 +111,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     </>)}
     {user && profile?.role === 'worker' && (<>
       <NavLink to="/feed" className={cls}>Requests</NavLink>
-      <NavLink to="/dashboard" className={cls}>My services</NavLink>
+      <NavLink to="/dashboard" className={cls}>My jobs</NavLink>
       <NavLink to="/profile" className={cls}>Profile</NavLink>
     </>)}
     {withNotifications && user && profile && <NavLink to="/notifications" className={cls}>Notifications{unread > 0 ? ` (${unread})` : ''}</NavLink>}
@@ -124,7 +124,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:p-2">Skip to content</a>
       <div id="hn-progress" aria-hidden="true" />
       <header className={`hn-nav${solid ? ' solid' : ''}`}>
-        {!solid && <p className="hn-trust">Free to use · No platform fee on services · Workers and clients across the U.S.</p>}
+        {!solid && <p className="hn-trust">Free to use · No platform fee on jobs · Workers and clients across the U.S.</p>}
         <nav className="hn-w relative flex h-16 items-center gap-2" aria-label="Main">
           <Link to="/" className="hn-logo" aria-label={`${brand.name} home`}><i aria-hidden="true"><LogoMark /></i>{splitBrand(brand.name)[0]}<em>{splitBrand(brand.name)[1]}</em></Link>
           <div className="hidden items-center gap-1 md:flex">
@@ -182,7 +182,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           Your account is limited until {profile.frozenUntil.toDate().toLocaleDateString('en-US')}{profile.frozenReason ? `: ${profile.frozenReason}` : '.'} You cannot {profile.role === 'worker' ? 'accept new requests' : 'post new requests'} until then. Contact support if you think this is a mistake.
         </div>
       )}
-      {showPaused && pathname !== '/plans' && <div className="bg-warn-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-warn-tx" role="alert">You have used all your services. <Link to="/plans" className="font-semibold underline">Choose a plan</Link> to continue.</div>}
+      {showPaused && pathname !== '/plans' && <div className="bg-warn-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-warn-tx" role="alert">You have used all your jobs. <Link to="/plans" className="font-semibold underline">Choose a plan</Link> to continue.</div>}
       {maintenance && <div className="bg-danger-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-danger-tx" role="alert">{brand.name} is in maintenance mode. Some actions may be unavailable.</div>}
       {isHome
         ? <main id="main" className="w-full flex-1">{children}</main>
@@ -193,7 +193,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <p>{brand.disclaimer} Licenses and insurance shown by workers are self-reported and not verified. Some trades, such as electrical, plumbing and HVAC, may need a license in your state: always check it before you hire.</p>
           <p>
             <a href="/services/">Services</a> · <a href="/locations/">Cities</a> · <Link to="/how-it-works/">How it works</Link> · <a href="/pricing/">Pricing</a> · <a href="/blog">Blog</a><br />
-            {!user && <><Link to="/signup">Need a worker? Post a request</Link> · </>}<Link to="/legal/terms">Terms</Link> · <Link to="/legal/privacy">Privacy</Link> · <Link to="/legal/guidelines">Community Guidelines</Link> · <Link to="/legal/disclaimer">Disclaimer</Link>{user && <InviteLink footer />} <InstallButton variant="footer" />
+            {!user && <><Link to="/signup">Need a worker? Post a job</Link> · </>}<Link to="/legal/terms">Terms</Link> · <Link to="/legal/privacy">Privacy</Link> · <Link to="/legal/guidelines">Community Guidelines</Link> · <Link to="/legal/disclaimer">Disclaimer</Link>{user && <InviteLink footer />} <InstallButton variant="footer" />
            {/@/.test(brand.supportEmail) && <> · <a href={`mailto:${brand.supportEmail}`}>Contact</a> · <a href={`mailto:${brand.supportEmail}?subject=${encodeURIComponent('Delete my account')}&body=${encodeURIComponent('Please delete my account and my data. The email on my account is: ')}`}>Delete my account</a></>}
           </p>
         </div>

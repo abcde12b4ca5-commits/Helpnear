@@ -50,7 +50,7 @@ export async function handleNotify(req: Request, env: Env, cors: Record<string, 
     const f = ((await c.json()) as { fields?: Record<string, never> }).fields
     const status = fsString(f, 'status')
     if (!f || !('resolution' in f) || !['confirmed', 'accepted', 'cancelled'].includes(status)) return json({ sent: 0, reason: 'not resolved' }, 200, cors)
-    const what = status === 'confirmed' ? 'confirmed the service' : status === 'cancelled' ? 'cancelled the service' : 'sent the service back so it can continue'
+    const what = status === 'confirmed' ? 'confirmed the job' : status === 'cancelled' ? 'cancelled the job' : 'sent the job back so it can continue'
     const message = `An admin reviewed the dispute and ${what}: ${fsString(f, 'title').slice(0, 80)}`
     // One id per decision and hour: a retry or a second tap creates nothing and pushes nothing, a later decision on the same job is announced again.
     const id = `${b.requestId}_${b.workerId}_resolved_${status}_${Math.floor(Date.now() / 3600_000)}`

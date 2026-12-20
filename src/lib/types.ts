@@ -4,7 +4,7 @@ export type Role = 'client' | 'worker'
 export type Urgency = 'asap' | 'this_week' | 'flexible'
 
 export interface AppConfig {
-  /** Invite program. When an invited CLIENT gets a first job confirmed, the inviter automatically receives `referralFreeJobs` free services (set in Admin > Settings). */
+  /** Invite program. When an invited CLIENT gets a first job confirmed, the inviter automatically receives `referralFreeJobs` free jobs (set in Admin > Settings). */
   referralEnabled: boolean
   referralFreeJobs: number
   referralMaxPerUser: number
@@ -29,7 +29,7 @@ export interface AppConfig {
   noResponseStrikes: boolean
   autoConfirmDays: number
   disputeAfterReopens: number
-  /** Plans (needs feesEnabled). Everyone starts with this many free services (once per person); after that they buy a plan. Admin > Settings. */
+  /** Plans (needs feesEnabled). Everyone starts with this many free jobs (once per person); after that they buy a plan. Admin > Settings. */
   freeJobsWorker: number
   freeJobsClient: number
   /** No-show rule: the client presses "worker did not come" once this many hours have passed after the appointment. */
@@ -38,8 +38,6 @@ export interface AppConfig {
   noShowFreezeAt: number
   noShowFreezeDays: number
   noShowWindowDays: number
-  /** After a worker accepts at the posted price the deal is made at once. The client can still cancel that worker without a penalty for this many minutes (Admin > Settings). */
-  clientCancelGraceMinutes: number
 }
 
 export interface Category {
@@ -125,8 +123,6 @@ export interface RequestDoc {
   description: string
   urgency: Urgency
   budgetRange: string
-  /** The price the client offers PER WORKER, in cents (required on new requests). A worker who accepts at this price makes the deal at once. Older requests do not have it and use the old flow (worker quotes, client agrees). */
-  offerCents?: number
   status: 'open' | 'filled' | 'closed' | 'expired' | 'removed'
   /** Workers currently accepted (cancelled workers are subtracted). */
   claimsCount: number
@@ -159,10 +155,8 @@ export interface ClaimDoc {
   title: string
   workerName: string
   status: ClaimStatus
-  /** Client agreed to the worker's price and scope (reset when the worker edits them). True from the start when the worker accepted at the client's posted price or a negotiation ended in a deal. */
+  /** Client agreed to the worker's price and scope (reset when the worker edits them). */
   clientAgreed: boolean
-  /** When the deal was made without the client pressing agree (accepted at the posted price, or a negotiation ended). Starts the penalty-free cancel window for the client. */
-  agreedAt?: Timestamp
   quotedCents: number
   /** Plans: set when the worker accepted while plans were on, so the job is counted for both sides (and taken back out if it is cancelled). */
   billCounted?: boolean
@@ -193,52 +187,12 @@ export interface ReviewDoc {
   requestId: string
   workerId: string
   clientId: string
-  /** Overall stars (1 to 5). New reviews also carry the two criteria below, and this is their rounded average. */
   rating: number
-  /** Did the worker keep the appointment time? (1 to 5, new reviews only) */
-  punctuality?: number
-  /** Quality of the work (1 to 5, new reviews only) */
-  quality?: number
   text: string
   createdAt: Timestamp | null
 }
 
-/** The worker's review of the client for one confirmed job: was the request and its details clear? Document id = `${requestId}_${workerId}`. */
-export interface ClientReviewDoc {
-  id: string
-  requestId: string
-  workerId: string
-  clientId: string
-  /** Clarity of the request and its details (1 to 5). */
-  clarity: number
-  text: string
-  createdAt: Timestamp | null
-}
-
-/** A price negotiation between one worker and the client of one request. It does not hold a worker slot: the slot is taken only when the deal is made (the worker confirms it, which creates the claim).
- *  Document id = `${requestId}_${workerId}`. */
-export interface OfferDoc {
-  id: string
-  requestId: string
-  workerId: string
-  clientId: string
-  workerName: string
-  title: string
-  /** The latest price on the table, in cents. */
-  priceCents: number
-  note: string
-  /** Who made the latest price. */
-  lastBy: 'worker' | 'client'
-  /** The client is fine with `priceCents` (it is their own counter, or they agreed to the worker's). The worker can then make the deal. */
-  clientOk: boolean
-  /** Prices exchanged so far (the worker's first offer is round 1). The rules stop at MAX_OFFER_ROUNDS. */
-  round: number
-  status: 'open' | 'agreed' | 'declined' | 'withdrawn'
-  createdAt: Timestamp | null
-  updatedAt: Timestamp | null
-}
-
-export type NotificationType = 'system' | 'claim' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client' | 'reviewed' | 'new_request' | 'offer' | 'offer_reply' | 'client_reviewed'
+export type NotificationType = 'system' | 'claim' | 'agreed' | 'done' | 'confirmed' | 'reopened' | 'cancelled_by_worker' | 'cancelled_by_client' | 'reviewed' | 'new_request'
 
 export interface NotificationDoc {
   id: string

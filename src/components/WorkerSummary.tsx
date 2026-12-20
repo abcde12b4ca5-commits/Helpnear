@@ -5,7 +5,7 @@ import { brand } from '../config/brand'
 import { Pill, btn, btnGhost, card } from './ui'
 import type { WorkerDoc } from '../lib/types'
 
-// The worker's own profile card: used on the Profile page (full) and at the top of My services (compact).
+// The worker's own profile card: used on the Profile page (full) and at the top of My jobs (compact).
 export default function WorkerSummary({ uid, worker, names, compact = false }: { uid: string; worker: WorkerDoc; names: Record<string, string>; compact?: boolean }) {
   const [rating, setRating] = useState<{ average: number; count: number } | null>(null)
   useEffect(() => { getRatings([uid]).then((r) => setRating(r[uid] ?? null)).catch(() => undefined) }, [uid])
