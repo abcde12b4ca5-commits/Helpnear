@@ -449,9 +449,11 @@ service cloud.firestore {
           && changed().hasOnly(['quotedCents', 'note'])
           && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0
           && str(request.resource.data.note, 0, 500) && noContact(request.resource.data.note);
-        // worker changes a quote that was already agreed: allowed only together with resetting the agreement
+        // worker changes a quote that was already agreed: allowed only together with resetting the agreement, and never after a deal made at the posted price or after a negotiation
+        // (those carry agreedAt: the price the client accepted cannot be raised afterwards)
         allow update: if verified() && uid() == resource.data.workerId
           && resource.data.status == 'accepted' && resource.data.clientAgreed == true
+          && !('agreedAt' in resource.data)
           && changed().hasOnly(['quotedCents', 'note', 'clientAgreed'])
           && request.resource.data.clientAgreed == false
           && validCents(request.resource.data.quotedCents) && request.resource.data.quotedCents > 0

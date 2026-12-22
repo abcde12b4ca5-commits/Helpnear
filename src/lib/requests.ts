@@ -242,8 +242,9 @@ export async function acceptRequest(args: { requestId: string; workerId: string;
       if (!reqSnap.exists()) throw new Error('This request no longer exists.')
       r = reqSnap.data() as RequestDoc
       if (cSnap.exists()) throw new Error('You already responded to this request.')
+      // a request that has all its workers says so (the worker learns that someone else took it); any other closed state is just "no longer open"
+      if (r.status === 'filled' || r.claimsCount >= r.workersNeeded) throw new Error(by === 'client' ? 'Your request already has all the workers it needs.' : 'Another worker already took this request: it already has all the workers it needs.')
       if (r.status !== 'open' || r.expiresAt.toMillis() <= Date.now()) throw new Error('This request is no longer open.')
-      if (r.claimsCount >= r.workersNeeded) throw new Error(by === 'client' ? 'Your request already has all the workers it needs.' : 'Another worker already took this request: it already has all the workers it needs.')
       let cents = args.quotedCents ?? 0
       let note = workerNote
       agreedNow = false

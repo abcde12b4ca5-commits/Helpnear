@@ -205,11 +205,11 @@ describe('Feed ("Requests for you")', () => {
     await mount(<Feed />)
     expect(q('[data-testid="push"]')?.textContent).toContain('card:Hear about new requests near you')
   })
-  it('lists matching requests with the distance, and shows the first one\'s details', async () => {
-    await mount(<Feed />); expect(qa('ul li')).toHaveLength(2); expect(row('Fix sink')!.textContent).toMatch(/\d+ mi/); expect(q('section h2')!.textContent).toBe('Fix sink'); expect(text()).toContain('Zilker, Austin, TX'); expect(text()).toContain('Budget $100'); expect(text()).toContain('Workers 0 of 2')
+  it('lists matching requests (state, city and neighborhood, no distance), and shows the first one\'s details', async () => {
+    await mount(<Feed />); expect(qa('ul li')).toHaveLength(2); expect(text()).not.toMatch(/\d+ mi\b/); expect(q('section h2')!.textContent).toBe('Fix sink'); expect(text()).toContain('Zilker, Austin, TX'); expect(text()).toContain('Budget $100'); expect(text()).toContain('Workers 0 of 2')
     await click(row('Mow lawn')); expect(q('section h2')!.textContent).toBe('Mow lawn')
   })
-  it('workers who cover whole cities see no distance', async () => {
+  it('no worker sees a distance, whatever the work area', async () => {
     h.auth = { user: { uid: 'wfc' }, worker: { ...worker, workMode: 'cities', cities: ['TX|Austin'] }, verified: true }; await mount(<Feed />); expect(text()).not.toContain(' mi')
   })
   it('hides requests the worker declined, and declining saves it and hides the request', async () => {

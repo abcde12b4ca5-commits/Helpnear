@@ -884,6 +884,11 @@ describe('accepting at the posted price (the deal is made at once)', () => {
     await assertFails(instant('w1', { agreedAt: Timestamp.fromMillis(Date.now() - 60_000) }))
     await assertFails(accept('w1', 'r1', { clientAgreed: false, agreedAt: serverTimestamp() }))
   })
+  it('after an instant deal the worker cannot change the price or reset the agreement (the price the client accepted stays)', async () => {
+    await assertSucceeds(instant('w1'))
+    const claim = doc(ctx('w1').firestore(), 'requests/r1/claims/w1')
+    await assertFails(updateDoc(claim, { quotedCents: 20000, note: 'Parts extra', clientAgreed: false })); await assertFails(updateDoc(claim, { quotedCents: 20000, note: 'Parts extra' }))
+  })
   it('refuses it on an older request that has no posted price', async () => {
     await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'requests/old1'), without(requestDoc('old1'), 'offerCents')) })
     await assertFails(instant('w1', {}, 'old1')); await assertSucceeds(accept('w1', 'old1')) // the old flow (the client still agrees) keeps working
@@ -1133,10 +1138,15 @@ describe('the client agrees to a worker\'s price (the deal is made by the client
       await assertFails(clientDeal('client1', { billed: true }))
       await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'billing/w1'), { wCount: 2, wBought: 3, wKey: 'x', cCount: 0, cBought: 0, cKey: '' }) }); await assertSucceeds(clientDeal('client1', { billed: true }))
     })
+    /** The write must not go through. Other emulators report a rule that errors out (a counter that was not written) with a different code than permission-denied, so any failure counts. */
+    const rejected = async (p: Promise<unknown>) => { let failed = false; try { await p } catch { failed = true }; if (!failed) throw new Error('the write should have been refused') }
     it('refuses it without the counters, with a counter bumped by more than one, or a claim that says it is not counted', async () => {
       await setFees(true); await seedOffer()
-      await assertFails(clientDeal('client1', { billed: true, skipWorker: true })); await assertFails(clientDeal('client1', { billed: true, skipClient: true })); await assertFails(clientDeal('client1', { billed: true, bump: 1 }))
+      await rejected(clientDeal('client1', { billed: true, skipWorker: true })); await rejected(clientDeal('client1', { billed: true, skipClient: true }))
       await assertFails(clientDeal('client1')) // billCounted must be true while plans are on
+      await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'billing/w1'), { wCount: 1, wBought: 0, wKey: 'x', cCount: 0, cBought: 0, cKey: '' }) })
+      await rejected(clientDeal('client1', { billed: true, bump: 1 })) // existing counter 1 -> 3
+      await assertSucceeds(clientDeal('client1', { billed: true })) // the same deal with the right counters (1 -> 2) goes through
     })
     it('refuses "counted" claims while plans are off', async () => { await setFees(false); await seedOffer(); await assertFails(clientDeal('client1', { billed: true })) })
     it('nobody can bump a worker\'s counter without a deal in the same transaction', async () => {

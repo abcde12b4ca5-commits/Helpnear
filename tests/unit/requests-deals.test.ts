@@ -47,7 +47,8 @@ describe('accepting at the posted price', () => {
   })
   it('says another worker took it when the request is full, filled or gone, and does not write', async () => {
     h.store.set('requests/r1', open({ claimsCount: 1 })); await expect(accept({ via: 'posted' })).rejects.toThrow(/Another worker already took this request: it already has all the workers it needs/)
-    h.store.set('requests/r1', open({ status: 'filled', claimsCount: 1 })); await expect(accept({ via: 'posted' })).rejects.toThrow(/no longer open/)
+    h.store.set('requests/r1', open({ status: 'filled', claimsCount: 1 })); await expect(accept({ via: 'posted' })).rejects.toThrow(/already took/)
+    h.store.set('requests/r1', open({ status: 'closed' })); await expect(accept({ via: 'posted' })).rejects.toThrow(/no longer open/)
     h.store.set('requests/r1', open({ expiresAt: ts(Date.now() - 1) })); await expect(accept({ via: 'posted' })).rejects.toThrow(/no longer open/)
     h.store.delete('requests/r1'); await expect(accept({ via: 'posted' })).rejects.toThrow(/no longer exists/); expect(h.writes).toEqual([])
   })

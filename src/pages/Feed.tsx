@@ -7,7 +7,6 @@ import { getAppConfig } from '../lib/catalog'
 import { firstContactProblem } from '../lib/contactGuard'
 import { useAuth } from '../lib/auth'
 import { acceptRequest, declineRequest, getClaimedIds, getDeclined, getWorkerClaims, loadFeed, newFeedState, saveClaimedIds, type FeedState } from '../lib/requests'
-import { haversineMiles } from '../lib/geo'
 import { dollarsToCents, formatCents } from '../lib/money'
 import { getWorkerOffers, proposeOffer, withdrawOffer } from '../lib/offers'
 import { offerLabel } from '../lib/offerRules'
@@ -164,7 +163,7 @@ export default function Feed() {
 
   const visible = items.filter((r) => !declined.includes(r.id))
   const sel = visible.find((r) => r.id === selId) ?? visible[0]
-  const dist = (r: RequestDoc) => (worker && worker.workMode !== 'cities' ? Math.max(1, Math.round(haversineMiles(worker.lat, worker.lng, r.lat, r.lng))) : null)
+  // Before accepting a worker sees the state, city and neighborhood only: no distance, and the street address and map pin only after the deal.
   const accepted = sel ? mine.has(sel.id) : false
   const selClient = sel?.clientId
   useEffect(() => {
@@ -190,7 +189,7 @@ export default function Feed() {
             {visible.map((r, i) => (
               <li key={r.id} className="hn-in" style={{ ['--i' as string]: i }}>
                 <button type="button" onClick={() => { setSelId(r.id); setAccepting(null); setNegotiating(null); setNoteOpen(false) }} aria-current={sel?.id === r.id} className={`w-full rounded-2xl border p-4 text-left transition ${sel?.id === r.id ? 'border-ye bg-pl' : 'border-ln bg-sf hover:border-bd'}`}>
-                  <span className="flex justify-between gap-2"><b>{r.title}</b>{dist(r) != null && <span className="text-xs text-mu">{dist(r)} mi</span>}</span>
+                  <span className="flex justify-between gap-2"><b>{r.title}</b></span>
                   <span className="mt-0.5 block text-sm text-mu">{r.categoryName} · {r.scheduledAt ? formatWhen(r.scheduledAt) : URGENCY[r.urgency] ?? r.urgency}{r.budgetRange ? ` · ${r.budgetRange}` : ''}{mine.has(r.id) ? ' · Accepted' : offers[r.id] ? ' · Price sent' : ''}</span>
                 </button>
               </li>
@@ -207,7 +206,7 @@ export default function Feed() {
               <Pill tone="g">Workers {sel.claimsCount} of {sel.workersNeeded ?? 1}</Pill>
             </div>
             <h2 className="text-3xl">{sel.title}</h2>
-            <p className="text-sm text-mu">{sel.area ? `${sel.area}, ` : ''}{sel.city}, {sel.state}{dist(sel) != null ? ` · ${dist(sel)} mi away` : ''}{sel.budgetRange ? ` · Budget ${sel.budgetRange}` : ''}</p>
+            <p className="text-sm text-mu">{sel.area ? `${sel.area}, ` : ''}{sel.city}, {sel.state}{sel.budgetRange ? ` · Budget ${sel.budgetRange}` : ''}</p>
             <p className="text-sm text-mu">Client rating: {clientRatings[sel.clientId] ? (clientRatings[sel.clientId].count ? `${clientRatings[sel.clientId].average.toFixed(1)} ★ from ${clientRatings[sel.clientId].count} worker${clientRatings[sel.clientId].count === 1 ? '' : 's'} (how clear the requests were)` : 'new client, no ratings yet') : '...'}</p>
             <p className="whitespace-pre-line">{sel.description}</p>
             {sel.scheduledAt && <p className="rounded-xl bg-bg p-3 text-sm"><strong>Appointment: {formatWhen(sel.scheduledAt)}.</strong> The client chose this time. Accept only if you can be there.</p>}
