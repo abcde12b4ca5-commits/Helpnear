@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { brand } from '../config/brand'
@@ -8,6 +8,7 @@ import { brand } from '../config/brand'
 import { TRADES } from '../lib/trades'
 import steps from '../config/home-steps.json'
 import homeCities from '../config/home-cities.json'
+import cards from '../config/home-cards.json'
 const MARQUEE = TRADES.map(([, n]) => n)
 const SIDES = [
   { k: 'For workers', title: 'Want more work?', cls: 'w', points: ['Choose your trades, then your area: around your location, or the cities you pick.', 'See new requests near you and send your price.', 'No platform fee on services, and every review builds your name.'] },
@@ -32,6 +33,7 @@ const NUMBERS: { n: number; suffix?: string; prefix?: string; label: string }[] 
 export default function Home() {
   const { user, profile } = useAuth()
   const root = useRef<HTMLDivElement>(null)
+  const [pick, setPick] = useState('')
 
   // Scroll effects: hero parallax, reveal-on-scroll, count-up numbers. All skipped for reduced motion.
   useEffect(() => {
@@ -89,6 +91,31 @@ export default function Home() {
 
   return (
     <div ref={root}>
+      <div className="hn-find">
+        <div className="hn-w hn-findg">
+          <div>
+            <span className="hn-chip">Local home services</span>
+            <h2 className="hn-findh">Find Reliable Home Help Right in Your Neighborhood</h2>
+            <p className="hn-lead">Connect with local workers for cleaning, handyman repairs, painting, lawn care, and more. Free to post, close to home.</p>
+            <div className="hn-findbar">
+              <select aria-label="What help do you need?" value={pick} onChange={(e) => setPick(e.target.value)}>
+                <option value="">What help do you need?</option>
+                {TRADES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+              <a className="hn-btn hn-btn-lg" href={pick ? `/services/${pick}/` : '/services/'}>Find Help Near Me</a>
+            </div>
+          </div>
+          <img className="hn-house" src="/home-house.png" alt="" width="300" height="200" />
+        </div>
+        <div className="hn-w">
+          <h2 className="hn-h2">Services Near You</h2>
+          <p>Browse top categories in your area</p>
+          <ul className="hn-svc">
+            {cards.map(([id, name, label, key]) => <li key={id}><a href={`/services/${id}/`}><img src={`/home-svc-${key}.png`} alt="" width="40" height="40" /><b>{label}</b><span>{name}</span></a></li>)}
+          </ul>
+        </div>
+      </div>
+
       <header className="hn-hero">
         <div className="hn-w hn-hg">
           <div>
