@@ -45,7 +45,7 @@ const mount = async () => { host = document.createElement('div'); document.body.
 const unmount = () => { act(() => root?.unmount()); host?.remove(); root = null; host = null }
 const call = <T,>(name: string, ...args: unknown[]) => act(async () => h.api![name](...args)) as unknown as Promise<T>
 const signInAs = async (u: unknown) => { await act(async () => { h.authCb!(u); await Promise.resolve() }); await vi.waitFor(() => expect(h.api!.loading).toBe(false)) }
-const fbUser = (o = {}) => ({ uid: 'u1', email: 'sam@x.co', displayName: 'Sam Lee', delete: vi.fn().mockResolvedValue(undefined), ...o })
+const fbUser = (o = {}) => ({ uid: 'u1', email: 'sam@x.co', displayName: 'Sam Lee', emailVerified: true, getIdTokenResult: vi.fn().mockResolvedValue({ claims: { email_verified: true } }), getIdToken: vi.fn().mockResolvedValue('t'), delete: vi.fn().mockResolvedValue(undefined), ...o })
 const profile = (o = {}) => ({ role: 'client', displayName: 'Sam', status: 'active', ...o })
 const legal = { terms: { version: '2' }, privacy: { version: '5' } }
 
@@ -53,7 +53,7 @@ beforeEach(() => {
   for (const f of [h.unsub, h.ensureAppCheck, h.setDoc, h.createUser, h.signInEmail, h.signInPopup, h.signInCredential, h.sendVerification, h.fbSignOut, h.getAppConfig, h.getLegal, h.notifyAdmin, h.upgrade, h.readOwnReturn, h.startOwnGoogleFlow, h.claimReferral, h.navigate]) f.mockReset()
   h.docs = {}; h.getDocCalls = []; h.own = false; h.isNewUser = false; h.fbAuth.currentUser = null; sessionStorage.clear()
   h.getAppConfig.mockResolvedValue({ signupOpen: true }); h.getLegal.mockImplementation(async (id: string) => legal[id as 'terms' | 'privacy'])
-  h.upgrade.mockImplementation(async (_u: string, w: unknown) => w); h.setDoc.mockResolvedValue(undefined); h.fbSignOut.mockResolvedValue(undefined); h.claimReferral.mockResolvedValue(undefined)
+  h.upgrade.mockImplementation(async (_u: string, w: unknown) => w); h.setDoc.mockResolvedValue(undefined); h.fbSignOut.mockResolvedValue(undefined); h.claimReferral.mockResolvedValue(undefined); h.sendVerification.mockResolvedValue(undefined)
 })
 afterEach(() => { unmount(); vi.restoreAllMocks() })
 
@@ -71,6 +71,11 @@ describe('who is signed in', () => {
     await mount(); expect(h.api!.loading).toBe(true)
     await signInAs(null)
     expect(h.api).toMatchObject({ user: null, profile: null, worker: null, verified: false, isAdmin: false })
+  })
+  it('an account whose e-mail is not confirmed is not verified', async () => {
+    h.docs['users/u1'] = { exists: true, data: profile() }
+    await mount(); await signInAs(fbUser({ emailVerified: false }))
+    expect(h.api!.verified).toBe(false)
   })
   it('stops listening to sign-in changes when the app closes', async () => { await mount(); unmount(); expect(h.unsub).toHaveBeenCalled() })
   it('a signed-in client gets the profile, is treated as verified, and bot protection starts first', async () => {
@@ -143,6 +148,7 @@ describe('e-mail sign-up and sign-in', () => {
     expect(h.createUser.mock.calls[0].slice(1)).toEqual(['sam@x.co', 'secret12'])
     expect(h.setDoc).toHaveBeenCalledWith('users/u1', { role: 'client', displayName: 'Sam', email: 'sam@x.co', termsVersion: '2', privacyVersion: '5', termsAcceptedAt: 'TS', over18: true, status: 'active', createdAt: 'TS' })
     expect(h.notifyAdmin).toHaveBeenCalledWith('signup'); expect(h.api!.user).toBe(u)
+    expect(h.sendVerification).toHaveBeenCalledWith(u)
   })
   it('never leaves an account without a profile: it is deleted when saving the profile fails', async () => {
     const u = fbUser(); h.createUser.mockResolvedValue({ user: u }); h.setDoc.mockRejectedValue(new Error('denied'))

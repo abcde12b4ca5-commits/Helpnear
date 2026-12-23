@@ -98,8 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async (u: User | null, force = false) => {
     if (u) ensureAppCheck() // a signed-in session reads Firestore, so bot protection starts first
     setUser(u)
-    setVerified(!!u) // e-mail verification is off: a signed-in account can post and accept straight away
+    setVerified(!!u?.emailVerified)
     if (!u) { setProfile(null); setWorker(null); setIsAdmin(false); clearProfileCache(); return }
+    // The rules read email_verified from the token: a token issued before the link was clicked is renewed once.
+    if (u.emailVerified) {
+      try { if (!(await u.getIdTokenResult()).claims.email_verified) await u.getIdToken(true) } catch { /* offline: the token renews by itself within an hour */ }
+    }
     // Only decides whether the Admin link is shown (the rules protect the data), so a 15 minute reuse saves one read on every page load.
     const known = readAdminHint(u.uid)
     if (known !== null) setIsAdmin(known)
@@ -197,6 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw e
       }
       void notifyAdmin('signup')
+      await sendEmailVerification(cred.user).catch(() => undefined) // the banner has a Resend button if this fails
       await load(cred.user)
     },
     async signIn(email, password) { ensureAppCheck(); await signInWithEmailAndPassword(auth, email, password) },

@@ -29,7 +29,7 @@ function VerifyBanner() {
   }
   return (
     <div className="bg-warn-bg px-4 py-2 pt-[7.5rem] text-center md:pt-20 text-sm text-warn-tx" role="status">
-      Please verify your email to post or accept requests. We sent a link to {user.email}.{' '}
+      Please verify your email to post or accept requests. Open the link we sent to {user.email} (check spam too), or press Resend.{' '}
       <button className="font-semibold underline" onClick={() => run(resendVerification, 'Verification email sent.')}>Resend</button>{' '}
       <button className="font-semibold underline" onClick={() => run(refresh, 'Status refreshed.')}>I have verified</button>
       {msg && <span className="ml-2">{msg}</span>}

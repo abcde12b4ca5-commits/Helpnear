@@ -9,7 +9,7 @@ describe('friendlyError', () => {
   const fe = (code: string) => new FirebaseError(code, 'raw technical message')
 
   it.each([
-    ['auth/email-already-in-use', 'already exists'],
+    ['auth/email-already-in-use', 'could not create the account'],
     ['auth/invalid-credential', 'Incorrect email or password'],
     ['auth/wrong-password', 'Incorrect email or password'],
     ['auth/user-not-found', 'Incorrect email or password'],

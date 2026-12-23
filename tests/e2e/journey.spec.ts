@@ -128,7 +128,7 @@ test.describe('things that must be refused', () => {
     const user = await newUser(browser, 'client', 'dup')
     await expect(user.page).toHaveURL(/\/post$/)
     await signUp(page, { role: 'client', name: 'Dup again', email: user.email })
-    await expect(page.getByRole('alert')).toContainText('already exists')
+    await expect(page.getByRole('alert')).toContainText('could not create the account')
     await user.ctx.close()
   })
 

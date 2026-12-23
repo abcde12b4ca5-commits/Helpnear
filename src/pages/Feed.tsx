@@ -70,10 +70,10 @@ export default function Feed() {
     let active = true
     fetchFirst()
       .then((r) => { if (active) apply(r) })
-      .catch((e) => { if (active) setError(friendlyError(e)) })
+      .catch((e) => { if (active && verified) setError(friendlyError(e)) }) // unverified: the rules refuse the list, and the page already says why
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [fetchFirst, apply])
+  }, [fetchFirst, apply, verified]) // verified: loads again as soon as the address is confirmed
   const start = () => {
     setLoading(true); setError(null)
     fetchFirst(true).then(apply).catch((e) => setError(friendlyError(e))).finally(() => setLoading(false))

@@ -66,7 +66,7 @@ async function fillValid() {
 
 beforeEach(() => {
   for (const f of [h.navigate, h.getCategories, h.getAppConfig, h.createRequests, h.getPostCooldownSeconds, h.compressImage, h.diagnose, h.loadCities, h.placeForPin]) f.mockReset()
-  h.auth = { user: { uid: 'c1' } }; h.areas = []; h.when = ''
+  h.auth = { user: { uid: 'c1' }, verified: true }; h.areas = []; h.when = ''
   h.getCategories.mockResolvedValue([cat(), cat({ id: 'cleaning', name: 'Cleaning', blockedKeywords: [], disabledStates: [] }), cat({ id: 'off', name: 'Switched off', enabled: false })]); h.getAppConfig.mockResolvedValue({ maxWorkersPerRequest: 4 })
   h.createRequests.mockResolvedValue(['g-0']); h.getPostCooldownSeconds.mockResolvedValue(0); h.loadCities.mockResolvedValue([]); h.placeForPin.mockImplementation((_cur: unknown, _list: unknown, pin: { lat: number }) => (pin.lat > 35 ? null : h.place))
   h.compressImage.mockResolvedValue('data:image/jpeg;base64,AAA')

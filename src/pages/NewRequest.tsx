@@ -36,7 +36,7 @@ const offerOf = (p: Position): number | null => { const c = dollarsToCents(p.pri
 const urgencyFor = (when: Date): Urgency => { const h = (when.getTime() - Date.now()) / 3_600_000; return h <= 24 ? 'asap' : h <= 168 ? 'this_week' : 'flexible' }
 
 export default function NewRequest() {
-  const { user } = useAuth()
+  const { user, verified } = useAuth()
   const nav = useNavigate()
   const [cats, setCats] = useState<Category[] | null>(null)
   const [maxWorkers, setMaxWorkers] = useState(5)
@@ -110,6 +110,7 @@ export default function NewRequest() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!user) return
+    if (!verified) { setError('Please verify your email first. Use the link we sent you, then press "I have verified" at the top of the page.'); return }
     if (!place) { setError('Tap your home on the map, or search your city.'); return }
     const at = new Date(when)
     if (!when || Number.isNaN(at.getTime())) { setError('Choose the date and time you want the work done.'); return }

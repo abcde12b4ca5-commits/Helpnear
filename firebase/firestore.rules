@@ -7,9 +7,8 @@ service cloud.firestore {
     // ---------- helpers ----------
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
-    // E-mail verification is switched OFF on purpose (the owner wants accounts active immediately). To require it again, use:
-    //   return signedIn() && request.auth.token.email_verified == true;
-    function verified() { return signedIn(); }
+    // E-mail verification is ON: posting, accepting and the other actions below need a confirmed address (Google accounts already have one).
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
     function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
@@ -341,10 +340,14 @@ service cloud.firestore {
           && validLocation(request.resource.data);
         allow get: if signedIn() && docId == 'location' && (ownsRequest() || agreedWorker() || isAdmin());
 
+        // each picture must be a small JPEG data URL, exactly what src/lib/photos.ts produces (MAX_CHARS = 85000)
+        function jpegPhoto(s) { return s is string && s.size() <= 85000 && s.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$'); }
         allow create: if signedIn() && docId == 'photos'
           && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.clientId == uid()
           && allKeys(['images'])
-          && request.resource.data.images is list && request.resource.data.images.size() >= 1 && request.resource.data.images.size() <= 2;
+          && request.resource.data.images is list && request.resource.data.images.size() >= 1 && request.resource.data.images.size() <= 2
+          && jpegPhoto(request.resource.data.images[0])
+          && (request.resource.data.images.size() == 1 || jpegPhoto(request.resource.data.images[1]));
         allow get: if signedIn() && docId == 'photos' && (
           ownsRequest()
           || (get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'open'

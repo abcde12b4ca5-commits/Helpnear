@@ -217,8 +217,8 @@ describe('requests', () => {
   it('lets a verified client post (request + exact location + cooldown in one batch)', async () => {
     await assertSucceeds(post('client1'))
   })
-  it('blocks suspended users and workers from posting (e-mail verification is off)', async () => {
-    await assertSucceeds(post('client1', false))
+  it('blocks unverified, suspended users and workers from posting', async () => {
+    await assertFails(post('client1', false))
     await assertFails(post('badclient'))
     await assertFails(post('w1'))
   })
@@ -310,6 +310,21 @@ describe('private location (the exact address)', () => {
     const db = ctx('client1').firestore()
     await assertSucceeds(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, landmark: '' }))
     await assertFails(setDoc(doc(db, 'requests/r1/private/location'), { ...LOC, landmark: 'ab' }))
+  })
+})
+
+describe('job photos', () => {
+  const save = (images: unknown[]) => setDoc(doc(ctx('client1').firestore(), 'requests/r1/private/photos'), { images })
+  const ok = 'data:image/jpeg;base64,AAAA'
+  it('accepts one or two small JPEG pictures', async () => {
+    await assertSucceeds(save([ok]))
+  })
+  it('refuses anything that is not a small JPEG data URL', async () => {
+    await assertFails(save(['hello']))
+    await assertFails(save([123]))
+    await assertFails(save(['https://example.com/a.jpg']))
+    await assertFails(save([ok, 'data:text/html;base64,AAAA']))
+    await assertFails(save(['data:image/jpeg;base64,' + 'A'.repeat(85000)]))
   })
 })
 
